@@ -10,9 +10,20 @@ namespace Kirki\Ajax;
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
+
+use Kirki\App\Constants\GlobalDataKeys;
+use Kirki\App\Supports\Canvas;
+use Kirki\App\Supports\CollectionItem;
+use Kirki\App\Supports\ContentManager;
+use Kirki\App\Supports\Facades\GlobalData;
 use Kirki\App\Supports\Facades\Page as PageFacade;
+use Kirki\App\Supports\FileHandler;
+use Kirki\App\Supports\PageUrl;
+use Kirki\Framework\Sanitizer;
 use Kirki\HelperFunctions;
 use Kirki\Staging;
+
+use function Kirki\Framework\user;
 
 /**
  * Page API Class
@@ -21,343 +32,6 @@ class Page {
 
 	const TYPE_FORGOT_PASSWORD = 'forgot_password';
 	const TYPE_RESET_PASSWORD = 'reset_password';
-
-	/**
-	 * Save page data
-	 *
-	 * @return void wp_send_json.
-	 * 
-	 * @deprecated
-	 * @see Kirki\App\Services\PageService::save_page_data()
-	 */
-	public static function save_page_data() {
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$page_data = isset( $_POST['data'] ) ? $_POST['data'] : null;
-		$page_data = json_decode( stripslashes( $page_data ), true );
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_id    = (int) HelperFunctions::sanitize_text( isset( $_POST['id'] ) ? $_POST['id'] : '' );
-		$is_staging = isset( $_POST['is_staging'] ) ? HelperFunctions::sanitize_text( $_POST['is_staging'] ) : false;
-
-		if ( ! empty( $page_data ) && ! empty( $post_id ) ) {
-
-			$version_where_saved = HelperFunctions::save_kirki_data_to_db( $post_id, $page_data, $is_staging );
-
-			$post    = get_post( $post_id );
-			$arr     = array(
-				'ID'   => $post->ID,
-				'type' => $post->post_type,
-			);
-			$post_id = wp_update_post( $arr );
-			wp_send_json(
-				array(
-					'status'          => 'Page data saved.',
-					'staging_version' => $version_where_saved,
-				)
-			);
-		} else {
-			wp_send_json( array( 'status' => 'Page data save failed!' ) );
-		}
-		die();
-	}
-
-	/**
-	 * Delete page
-	 *
-	 * @return void wp_send_json.
-	 * 
-	 * @deprecated
-	 * @see Kirki\App\Services\PageService::delete_page()
-	 */
-	public static function delete_page() {
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$id = (int) HelperFunctions::sanitize_text( isset( $_POST['id'] ) ? $_POST['id'] : '' );
-		$post = get_post( $id );
-		wp_delete_post( $id );
-		if ( $post && $post->post_type === 'kirki_utility' ) {
-			self::flush_utility_rewrite_rules();
-		}
-		wp_send_json( array( 'status' => 'Page deleted' ) );
-	}
-
-	/**
-	 * Add new page
-	 *
-	 * @return void wp_send_json.
-	 * 
-	 * @deprecated
-	 * @see Kirki\App\Services\PageService::save()
-	 */
-	public static function add_new_page() {
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$options = isset( $_POST['options'] ) ? $_POST['options'] : null;
-		$options = json_decode( stripslashes( $options ), true );
-
-		if ( HelperFunctions::user_has_post_edit_access() ) {
-			$post_id = wp_insert_post(
-				array(
-					'post_title' => $options['post_title'],
-					'post_name'  => $options['post_title'],
-					// check if type = kirki_page then change it to wp page type. cause we only set template if page type is kirki_page.
-					'post_type'  => $options['post_type'] === 'kirki_page' ? 'page' : $options['post_type'],
-				)
-			);
-
-			if ( isset( $options['blocks'] ) ) {
-				// this is for popup creation. cause popup has predefined blocks.
-				update_post_meta( $post_id, 'kirki', $options['blocks'] );
-			}
-
-			if ( isset( $options['conditions'] ) ) {
-				// this is for template creation. cause popup has predefined conditions.
-				update_post_meta( $post_id,'kirki_template_conditions', $options['conditions'] );
-			}
-
-			// TODO: need to remove this code. after checking collection_type used or not
-			if ( isset( $options['collection_type'] ) && ! empty( $options['collection_type'] ) ) {
-				update_post_meta( $post_id,'kirki_template_collection_type', $options['collection_type'] );
-			}
-
-			if ( isset( $options['utility_page_type'] ) && ! empty( $options['utility_page_type'] ) ) {
-				update_post_meta( $post_id,'kirki_utility_page_type', $options['utility_page_type'] );
-			}
-
-			update_post_meta( $post_id, KIRKI_META_NAME_FOR_POST_EDITOR_MODE, 'kirki' );
-			if ( $options['post_type'] === 'page' || $options['post_type'] === 'kirki_page' ) {
-				// check if type = kirki_page then change it to wp page type. cause we only set template if page type is kirki_page.
-				update_post_meta( $post_id, '_wp_page_template', HelperFunctions::get_kirki_full_canvas_template_path() );
-			}
-
-			if ( $options['post_type'] ==='kirki_utility' ) {
-				self::initialize_predefine_template_data( $post_id, $options['utility_page_type'] );
-				self::flush_utility_rewrite_rules();
-			}
-
-			if ( isset( $options['custom_template'] ) && ! empty( $options['custom_template'] ) &&
-				isset( $options['custom_template']['url'] ) && ! empty( $options['custom_template']['url'] ) ) {
-				self::add_custom_template_to_page( $post_id, $options['custom_template']['url'] );
-			}
-
-			wp_send_json( ( new self() )->format_single_post( $post_id ) );
-		} else {
-			wp_send_json_error( 'Limited permission', 403 );
-		}
-	}
-
-	/**
-	 * @deprecated 
-	 * @see \Kirki\App\Supports\Template::assign_utility_page_template()
-	 */
-	public static function initialize_predefine_template_data( $post_id, $type ) {
-		if ( $type === '404' || $type === 'login' || $type === 'sign_up' || $type === 'forgot_password' || $type === 'reset_password' || $type === 'retrive_username' ) {
-			self::fetch_template_data( $post_id, $type );
-		}
-	}
-
-	/**
-	 * @deprecated 
-	 * @see \Kirki\App\Supports\Template::assign_custom_page_template()
-	 */
-	public static function add_custom_template_to_page( $post_id, $template_url ) {
-		self::fetch_template_data( $post_id, $template_url, true );
-	}
-
-	/**
-	 * @deprecated 
-	 * @see \Kirki\App\Supports\Template::process_template()
-	 */
-	public static function fetch_template_data( $post_id, $type, $custom = false ) {
-		$zip_file_path = KIRKI_PUBLIC_ASSETS_URL . '/pre-built-pages/basic/' . $type . '.zip';
-		if ( $custom ) {
-			$zip_file_path = $type;
-		}
-		$file_name_new = uniqid( '', true ) . '.zip'; // 'random.ext'
-		$zip_file_path = HelperFunctions::download_zip_from_remote( $zip_file_path, $file_name_new );
-		if ( $zip_file_path ) {
-			$d = ExportImport::process_kirki_template_zip( $zip_file_path, false, $post_id );
-			if ( $d ) {
-				// delete zip file
-				wp_delete_file( $zip_file_path );
-				return true;
-			} else {
-				wp_send_json_error( 'Failed to extract zip file' );
-			}
-		} else {
-			wp_send_json_error( 'Failed to download zip file' );
-		}
-	}
-
-	/**
-	 * Update current page data
-	 *
-	 * @return void wp_send_json.
-	 * @deprecated
-	 * @see \Kirki\App\Services\PageService::update()
-	 * @see \Kirki\App\Services\PageService::update_popup_data()
-	 */
-	public static function update_page_data() {
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$options = isset( $_POST['options'] ) ? $_POST['options'] : null;
-		$options = json_decode( stripslashes( $options ), true );
-		$arr     = array();
-		if ( isset( $options['ID'] ) ) {
-			$arr['ID'] = $options['ID'];
-			$post_id   = $arr['ID'];
-			if ( isset( $options['post_title'] ) ) {
-				$arr['post_title'] = $options['post_title'];
-			}
-			if ( isset( $options['post_name'] ) ) {
-				$arr['post_name'] = $options['post_name'];
-			}
-			if ( isset( $options['post_status'] ) ) {
-				$arr['post_status'] = $options['post_status'];
-			}
-			wp_update_post( $arr );
-
-			if ( isset( $options['blocks'] ) ) {
-				update_post_meta( $post_id, 'kirki', $options['blocks'] );
-			}
-			if ( isset( $options['styleBlocks'] ) ) {
-				update_post_meta( $post_id, KIRKI_GLOBAL_STYLE_BLOCK_META_KEY . '_random', $options['styleBlocks'] );
-			}
-			if ( isset( $options['usedFonts'] ) ) {
-				update_post_meta( $post_id, KIRKI_META_NAME_FOR_USED_FONT_LIST, $options['usedFonts'] );
-			}
-			if ( isset( $options['conditions'] ) ) {
-				update_post_meta( $post_id,'kirki_template_conditions', $options['conditions'] );
-			}
-			if ( isset( $options['variableMode'] ) ) {
-				update_post_meta( $post_id, 'kirki_variable_mode', $options['variableMode'] );
-			}
-			if ( isset( $options['post_name'] ) ) {
-				$post = get_post( $post_id );
-				if ( $post && $post->post_type === 'kirki_utility' ) {
-					self::flush_utility_rewrite_rules();
-				}
-			}
-			wp_send_json( ( new self() )->format_single_post( $post_id ) );
-			die();
-		} else {
-			wp_send_json( array( 'status' => 'Page data update failed' ) );
-			die();
-		}
-	}
-
-	/**
-	 * Duplicate page data
-	 *
-	 * @return void wp_send_json.
-	 * @deprecated
-	 * @see \Kirki\App\Services\PageService::duplicate_page()
-	 */
-	public static function duplicate_page() {
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_id     = (int) HelperFunctions::sanitize_text( isset( $_POST['id'] ) ? $_POST['id'] : '' );
-		$page = \Kirki\App\Models\Page::exclude_trash()->find( $post_id );
-
-		if ( empty( $page ) ) {
-			wp_send_json_error( 'Page not found.', 404 );
-		}
-
-		// Published data is in post meta, unpublished versions are in the stage tables. The service copies both.
-		$new_post_id = ( new \Kirki\App\Services\PageService() )->duplicate_page( $page )->ID;
-
-		wp_send_json( ( new self() )->format_single_post( $new_post_id ) );
-	}
-
-	/**
-	 * Back to kirki editor
-	 *
-	 * @return void wp_send_json.
-	 * 
-	 * @deprecated
-	 * @see \Kirki\App\Services\EditorService::back_to_kirki_editor()
-	 */
-	public static function back_to_kirki_editor() {
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_id = (int) HelperFunctions::sanitize_text( isset( $_POST['postId'] ) ? $_POST['postId'] : '' );
-
-		$post = get_post( $post_id );
-
-		if ( $post->post_status === 'auto-draft' ) {
-            //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			$post_title = HelperFunctions::sanitize_text( isset( $_POST['title'] ) ? $_POST['title'] : null );
-
-			if ( ! isset( $post_title ) ) {
-				$post_title = 'Untitled';
-			}
-
-			$data = array(
-				'ID'          => $post_id,
-				'post_title'  => $post_title,
-				'post_name' => $post_title,
-				'post_status' => 'draft',
-			);
-			wp_update_post( $data );
-		}
-
-		update_post_meta( $post_id, '_wp_page_template', HelperFunctions::get_kirki_full_canvas_template_path() );
-		wp_send_json( array( 'status' => true ) );
-	}
-
-	/**
-	 * Back to WordPress editor
-	 *
-	 * @return void wp_send_json.
-	 * 
-	 * @deprecated
-	 * @see \Kirki\App\Services\EditorService::back_to_wordpress_editor()
-	 */
-	public static function back_to_wordpress_editor() {
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_id = (int) HelperFunctions::sanitize_text( isset( $_POST['postId'] ) ? $_POST['postId'] : '' );
-
-		delete_post_meta( $post_id, KIRKI_META_NAME_FOR_POST_EDITOR_MODE );
-		wp_send_json( array( 'status' => true ) );
-	}
-
-	/**
-	 * This function is called from EDITOR panel
-	 *
-	 * @return void wp_send_json.
-	 * 
-	 * @deprecated
-	 * @see \Kirki\App\Resources\PageContentResource::class
-	 */
-	public static function get_page_blocks_and_styles() {
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_id       = (int) HelperFunctions::sanitize_text( isset( $_GET['id'] ) ? $_GET['id'] : '' );
-		$stage_version = HelperFunctions::sanitize_text( isset( $_GET['stage_version'] ) ? intval( $_GET['stage_version'] ) : false );
-		if ( ! $stage_version ) {
-			$stage_version = Staging::get_most_recent_stage_version( $post_id, false );
-		}
-
-		if ( ! empty( $post_id ) ) {
-			$post_meta = get_post_meta( $post_id, 'kirki', true );
-			if ( ! $post_meta ) {
-				$post_meta           = array();
-				$post_meta['blocks'] = null;
-			}
-
-			if ( $stage_version ) {
-				$staging_post_meta = PageFacade::read_page_meta( $post_id, 'kirki', $stage_version );
-				if ( $staging_post_meta ) {
-					$post_meta = $staging_post_meta;
-				}
-			}
-
-			$styles              = HelperFunctions::get_page_styleblocks( $post_id, $stage_version );
-			$post_meta['styles'] = $styles;
-
-			$post_meta['preview_url'] = HelperFunctions::get_post_url_arr_from_post_id( $post_id, array( 'preview_url' => true ) )['preview_url'];
-
-			$post_meta['is_kirki_editor_mode'] = HelperFunctions::is_editor_mode_is_kirki( $post_id );
-
-			$content                     = get_the_content( null, false, $post_id );
-			$post_meta['content_length'] = strlen( $content );
-			wp_send_json( $post_meta );
-		}
-		die();
-	}
 
 	/**
 	 * Format single post data
@@ -390,15 +64,10 @@ class Page {
 				$page['utility_page_type'] = $utility_type_page ? $utility_type_page : '';
 			}
 
-			$temp_urls           = HelperFunctions::get_post_url_arr_from_post_id(
-				$post->ID,
-				array(
-					'preview_url' => true,
-					'editor_url'  => true,
-				)
-			);
-			$page['preview_url'] = $temp_urls['preview_url'];
-			$page['editor_url']  = $temp_urls['editor_url'];
+			$page_url = PageUrl::create($post->ID);
+
+			$page['preview_url'] = $page_url->get_preview_url();
+			$page['editor_url']  = $page_url->get_editor_url();
 
 			$page['id']           = $post->ID;
 			$page['title']        = $post->post_title;
@@ -406,7 +75,7 @@ class Page {
 			$page['post_type']    = $post->post_type;
 			$page['post_parent']  = $post->post_parent;
 			$page['slug']         = $post->post_name;
-			$page['variableMode'] = self::get_variable_mode( $post->ID );
+			$page['variableMode'] = PageFacade::get_variable_mode($post->ID);
 			$page['isFrontPage']  = get_option( 'page_on_front' ) == $post->ID ? true : false;
 
 			$disabled_page_symbols = get_post_meta( $post_id, KIRKI_META_NAME_FOR_PAGE_HF_SYMBOL_DISABLE_STATUS, true );
@@ -426,97 +95,9 @@ class Page {
 	 * @see \Kirki\App\Resources\PageResource::get_staged_last_updated()
 	 */
 	public static function add_published_staged_info( $page ){
-		$staged_info = Staging::get_published_stage_version_info( $page['id'] );
+		$staged_info = PageFacade::get_published_staged_version_info($page['id']);
 		$page['staged_last_updated'] = isset($staged_info['last_updated']) ? $staged_info['last_updated'] : null;
 		return $page;
-	}
-
-	/**
-	 * @deprecated
-	 * @see \Kirki\App\Managers\PageManager::get_variable_mode()
-	 */
-	public static function get_variable_mode( $post_id ) {
-		$variable_mode = get_post_meta( $post_id, 'kirki_variable_mode', true );
-		return $variable_mode ? $variable_mode : 'inherit';
-	}
-
-	/**
-	 * Fetch page list
-	 *
-	 * @return void wp_send_json.
-	 * @deprecated
-	 * @see \Kirki\App\Http\Controllers\Api\PageController::paginated()
-	 */
-	public static function fetch_list_api() {
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_types       = HelperFunctions::sanitize_text( isset( $_GET['post_types'] ) ? $_GET['post_types'] : '[]' );
-		$post_types       = json_decode( $post_types, true );
-		$exclude_post_ids = json_decode( HelperFunctions::sanitize_text( isset( $_GET['exclude_post_ids'] ) ? $_GET['exclude_post_ids'] : '[]' ), true );
-
-		$query       = HelperFunctions::sanitize_text( isset( $_GET['query'] ) ? $_GET['query'] : null );
-		$numberposts = HelperFunctions::sanitize_text( isset( $_GET['numberposts'] ) ? $_GET['numberposts'] : 20 );
-
-		$page_list = array();
-		if ( HelperFunctions::user_has_post_edit_access() ) {
-			$page_list = static::fetch_list( $post_types, true, array( 'publish', 'draft' ), $query, $numberposts, 1, $exclude_post_ids );
-		}
-
-		wp_send_json( $page_list );
-	}
-
-	/**
-	 * @deprecated
-	 * @see \Kirki\App\Http\Controllers\Api\PageController::page_panel_pages()
-	 */
-	public static function get_pages_for_pages_panel() {
-		// Sanitize and validate inputs
-		$query       = HelperFunctions::sanitize_text( isset( $_GET['query'] ) ? $_GET['query'] : null );
-		$page        = HelperFunctions::sanitize_text( isset( $_GET['page'] ) ? $_GET['page'] : 1 );
-		$numberposts = intval( HelperFunctions::sanitize_text( isset( $_GET['numberposts'] ) ? $_GET['numberposts'] : 20 ) );
-		$post_types  = HelperFunctions::sanitize_text( isset( $_GET['post_types'] ) ? $_GET['post_types'] : '[]' );
-		$post_types  = json_decode( $post_types, true );
-
-		// Set a default post type if not provided
-		if ( empty( $post_types ) ) {
-			$post_types = array( 'page' ); // Default to pages if no post types are provided
-		}
-		$page_list = array();
-		$page_list = static::fetch_list( $post_types, true, array( 'publish', 'draft' ), $query, $numberposts, $page );
-		// if ( HelperFunctions::user_has_page_edit_access() ) {
-		// }
-		
-		// Get total posts count
-		$total_arg = array(
-			'post_type'      => $post_types,
-			'post_status'    => array( 'publish', 'draft' ),
-			'posts_per_page' => -1,
-			'fields'         => 'ids',
-		);
-		if ( $query ) {
-			$total_arg['s'] = $query;
-		}
-		$total_posts = count(get_posts($total_arg));
-
-		// Return the data as a JSON response
-		wp_send_json_success( array(
-			'pages' => $page_list,
-			'total' => $total_posts,
-		) );
-	}
-
-	/**
-	 * Fetch post list for search
-	 *
-	 * @return void wp_send_json.
-	 * @deprecated
-	 * @see \Kirki\App\Http\Controllers\Api\PageController::get_data_list_for_template_edit_search_flyout()
-	 */
-	public static function get_data_list_for_template_edit_search_flyout() {
-		$query      = HelperFunctions::sanitize_text( isset( $_GET['query'] ) ? $_GET['query'] : '' );
-		$conditions = HelperFunctions::sanitize_text( isset( $_GET['conditions'] ) ? $_GET['conditions'] : array() );
-		$conditions = json_decode( $conditions, true );
-		$data       = HelperFunctions::get_collection_items_from_conditions( $conditions, $query );
-		wp_send_json( $data['data'] );
 	}
 
 	/**
@@ -555,7 +136,7 @@ class Page {
 			$single_post = array(
 				'id'         => $p->ID,
 				'title'      => $p->post_title,
-				'editor_url' => HelperFunctions::get_post_url_arr_from_post_id( $p->ID, array( 'editor_url' => true ) )['editor_url'],
+				'editor_url' => PageUrl::create($p->ID)->get_editor_url(),
 			);
 
 			// Normalize post_type
@@ -632,119 +213,20 @@ class Page {
 	}
 
 	/**
-	 * Get current page data
-	 *
-	 * @return void wp_send_json.
-	 * @deprecated
-	 * @see \Kirki\App\Http\Controllers\Api\PageController::get_current_page()
-	 */
-	public static function get_current_page_data() {
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_id        = (int) HelperFunctions::sanitize_text( isset( $_GET['id'] ) ? $_GET['id'] : '' );
-		$post_formatted = null;
-		if ( $post_id ) {
-			$post_formatted = ( new self() )->format_single_post( $post_id );
-		}
-		wp_send_json( $post_formatted );
-	}
-
-	/**
-	 * Remove all unused style blocks from option meta
-	 * it will collect all posts unused style block id
-	 * then it will remove all unused style blocks from option meta
-	 *
-	 * @return void wp_send_json.
-	 * 
-	 */
-	public static function remove_unused_style_block_from_db() {
-		$post_id = (int) HelperFunctions::sanitize_text( $_POST['post_id'] ?? '' );
-
-		if ( ! $post_id || ! get_post( $post_id ) ) {
-			wp_send_json_error( array( 'message' => 'Invalid post ID.' ) );
-		}
-
-		$all_post_ids       = self::get_all_post_ids();
-		$all_used_style_ids = array_flip( self::get_all_used_style_ids() ); // faster lookup
-
-		// Helper to clean any style array
-		/**
-		 * @see Kirki\App\Managers\PageManager::clean_styles()
-		 */
-		$clean_styles = function ( array $styles ) use ( $all_used_style_ids ) {
-			$changed = false;
-			foreach ( $styles as $key => $style ) {
-				if ( ! isset( $all_used_style_ids[ $key ] ) && empty( $style['isDefault'] ) ) {
-					unset( $styles[ $key ] );
-					$changed = true;
-				}
-			}
-			return array( $styles, $changed );
-		};
-
-		// Clean global styles.
-		$all_global_styles = HelperFunctions::get_global_data_using_key( KIRKI_GLOBAL_STYLE_BLOCK_META_KEY ) ? HelperFunctions::get_global_data_using_key( KIRKI_GLOBAL_STYLE_BLOCK_META_KEY ) : array();
-		$result            = (array) $clean_styles( $all_global_styles );
-		$all_global_styles = $result[0] ?? array();
-		$changed           = $result[1] ?? false;
-		if ( $changed ) {
-			HelperFunctions::save_global_style_blocks( $all_global_styles );
-		}
-
-		// Clean post styles
-		foreach ( $all_post_ids as $p_id ) {
-			// Random styles
-			$post_styles = get_post_meta( $p_id, KIRKI_GLOBAL_STYLE_BLOCK_META_KEY . '_random', true ) ?: array();
-			$temp_result = (array) $clean_styles( $post_styles );
-			$post_styles = $temp_result[0] ?? array();
-			$changed     = $temp_result[1] ?? false; // $changed
-			if ( $changed ) {
-				HelperFunctions::save_random_style_blocks( $p_id, $post_styles );
-			}
-
-			// Staged styles
-			$most_recent_stage_id = Staging::get_most_recent_unpublished_stage_id( $p_id );
-			if ( $most_recent_stage_id ) {
-				foreach ( array(
-					KIRKI_GLOBAL_STYLE_BLOCK_META_KEY,
-					KIRKI_GLOBAL_STYLE_BLOCK_META_KEY . '_random',
-				) as $meta_key ) {
-					$staged_styles = PageFacade::read_page_meta( (int) $p_id, $meta_key, $most_recent_stage_id, array() );
-					$staged_styles = $staged_styles ? $staged_styles : array();
-
-					$temp_styles = $clean_styles( $staged_styles );
-
-					$staged_styles = $temp_styles[0] ?? array();
-					$changed       = $temp_styles[1] ?? false;
-
-					if ( $changed ) {
-						HelperFunctions::save_staged_style_blocks( $p_id, $meta_key, $staged_styles, $most_recent_stage_id );
-					}
-				}
-			}
-		}
-
-		wp_send_json(
-			array(
-				'status' => 'success',
-				'data'   => HelperFunctions::get_page_styleblocks( $post_id ),
-			)
-		);
-	}
-	/**
 	 * Get unused class info from db
 	 *
 	 * @param boolean $internal if this method call from internally.
 	 * @return void|array wp_send_json.
 	 */
 	public static function get_unused_class_info_from_db( $internal = false ) {
-		$all_post_ids       = self::get_all_post_ids();
+		$all_post_ids       = PageFacade::get_all_block_post_ids();
 		$all_used_style_ids = self::get_all_used_style_ids();
 
 		// Add global style IDs
 		$all_style_ids = array();
 
 		// Add global style IDs exclude default
-		$global_styles = HelperFunctions::get_global_data_using_key( KIRKI_GLOBAL_STYLE_BLOCK_META_KEY ) ?: array();
+		$global_styles = GlobalData::get(GlobalDataKeys::STYLE_BLOCK_DEPRECATED) ?: array();
 		foreach ( $global_styles as $key => $style ) {
 			if ( empty( $style['isDefault'] ) ) {
 				$all_style_ids[] = $key;
@@ -786,39 +268,12 @@ class Page {
 	}
 
 	/**
-	 * Collect all post IDs (including draft, published)
-	 *
-	 * @return array
-	 * 
-	 * @deprecated 
-	 * @see \Kirki\App\Managers\PageManager::get_all_block_post_ids()
-	 */
-	private static function get_all_post_ids() {
-		global $wpdb;
-
-		$results = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT DISTINCT pm.post_id
-				 FROM {$wpdb->postmeta} AS pm
-				 INNER JOIN {$wpdb->posts} AS p ON p.ID = pm.post_id
-				 WHERE pm.meta_key = %s
-				   AND p.post_type NOT IN (%s, %s)",
-				'kirki',
-				'kirki_symbol',
-				'kirki_popup'
-			)
-		);
-
-		return $results;
-	}
-
-	/**
 	 * Collect all used style IDs across published + most recent staged version.
 	 *
 	 * @return array
 	 */
 	private static function get_all_used_style_ids() {
-		$all_post_ids       = self::get_all_post_ids();
+		$all_post_ids       = PageFacade::get_all_block_post_ids();
 		$all_used_style_ids = array();
 
 		foreach ( $all_post_ids as $p_id ) {
@@ -828,7 +283,7 @@ class Page {
 			$published_used_ids        = array_unique( array_merge( $published_used_ids, $published_used_ids_random ) );
 
 			// Most recent staged
-			$most_recent_stage_id = Staging::get_most_recent_unpublished_stage_id( $p_id );
+			$most_recent_stage_id = PageFacade::get_most_recent_unpublished_stage_version( $p_id );
 			$staged_used_ids      = array();
 			if ( $most_recent_stage_id ) {
 				$staged_used_keys = array(
@@ -849,36 +304,6 @@ class Page {
 		return array_unique( $all_used_style_ids );
 	}
 
-	/**
-	 * Validate post slug
-	 *
-	 * @deprecated
-	 * @see \Kirki\App\Http\Controllers\Api\PostController::validate_wp_post_slug()
-	 */
-	public static function validate_wp_post_slug() {
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_id = (int) HelperFunctions::sanitize_text( isset( $_GET['post_id'] ) ? $_GET['post_id'] : '' );
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_type = HelperFunctions::sanitize_text( isset( $_GET['post_type'] ) ? $_GET['post_type'] : '' );
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_name = HelperFunctions::sanitize_text( isset( $_GET['post_name'] ) ? $_GET['post_name'] : '' );
-
-		wp_send_json(
-			array(
-				'status' => 'success',
-				'data'   => HelperFunctions::validate_slug( $post_id, $post_type, $post_name ),
-			)
-		);
-	}
-
-	/**
-	 * @deprecated 
-	 * @see function \Kirki\App\soft_flush_rewrite_rules()
-	 */
-	private static function flush_utility_rewrite_rules() {
-		flush_rewrite_rules( false );
-	}
-
 	public static function get_editor_read_only_access_data() {
 		wp_send_json(
 			array(
@@ -889,7 +314,7 @@ class Page {
 	}
 
 	private static function format_editor_access_data() {
-		$status = HelperFunctions::get_global_data_using_key( 'kirki_editor_read_only_access_status' );
+		$status = GlobalData::get(GlobalDataKeys::EDITOR_READ_ONLY_ACCESS_STATUS);
 		$arr    = array(
 			'status' => $status ? $status : false,
 			'url'    => self::get_post_read_only_access_url(),
@@ -903,7 +328,7 @@ class Page {
 		$data = json_decode( stripslashes( $data ), true );
 
 		if ( $data['type'] === 'status' ) {
-			HelperFunctions::update_global_data_using_key( 'kirki_editor_read_only_access_status', HelperFunctions::sanitize_text( $data['status'] ) );
+			GlobalData::update(GlobalDataKeys::EDITOR_READ_ONLY_ACCESS_STATUS, Sanitizer::apply_rule($data['status'], Sanitizer::TEXT));
 		}
 
 		if ( $data['type'] === 'regenerate' ) {
@@ -919,7 +344,7 @@ class Page {
 	}
 
 	private static function get_post_read_only_access_url() {
-		$token = HelperFunctions::get_global_data_using_key( 'kirki_editor_read_only_access_token' );
+		$token = GlobalData::get(GlobalDataKeys::EDITOR_READ_ONLY_ACCESS_TOKEN);
 		if ( ! $token ) {
 			$token = self::generate_read_only_access_token();
 		}
@@ -928,15 +353,15 @@ class Page {
 		$home_page_id = get_option( 'page_on_front' ); // Retrieves the ID of the homepage if set
 
 		if ( $home_page_id ) {
-			$home_page_url_arr = HelperFunctions::get_post_url_arr_from_post_id( $home_page_id, array( 'editor_url' => true ) );
-			return esc_url( $home_page_url_arr['editor_url'] ) . '&editor-preview-token=' . $token;
+			$editor_url = PageUrl::create($home_page_id)->get_editor_url();
+			return esc_url( $editor_url ) . '&editor-preview-token=' . $token;
 		}
 
 		// If no homepage is set, fallback to the last edited kirki editor page
 		$last_edited_kirki_editor_page = HelperFunctions::get_last_edited_kirki_editor_type_page();
 		if ( $last_edited_kirki_editor_page ) {
-			$last_edited_kirki_editor_page_url_arr = HelperFunctions::get_post_url_arr_from_post_id( $last_edited_kirki_editor_page->ID, array( 'editor_url' => true ) );
-			return esc_url( $last_edited_kirki_editor_page_url_arr['editor_url'] ) . '&editor-preview-token=' . $token;
+			$last_edited_editor_url = PageUrl::create($last_edited_kirki_editor_page->ID)->get_editor_url();
+			return esc_url( $last_edited_editor_url ) . '&editor-preview-token=' . $token;
 		}
 
 		// If neither the home page nor the last edited page is found, default to home URL
@@ -945,7 +370,7 @@ class Page {
 
 	private static function generate_read_only_access_token() {
 		$token = wp_generate_password( 32, false, false ); // Generate a secure random token
-		HelperFunctions::update_global_data_using_key( 'kirki_editor_read_only_access_token', $token );
+		GlobalData::update(GlobalDataKeys::EDITOR_READ_ONLY_ACCESS_TOKEN, $token);
 		return $token;
 	}
 	/**
@@ -987,7 +412,7 @@ class Page {
 	 */
 	private static function get_unused_global_style_ids() {
 		$all_used_ids = self::get_all_global_used_style_block_ids();
-		$styles       = HelperFunctions::get_global_data_using_key( KIRKI_GLOBAL_STYLE_BLOCK_META_KEY );
+		$styles       = GlobalData::get(GlobalDataKeys::STYLE_BLOCK_DEPRECATED);
 		$unused_keys  = array();
 
 		foreach ( $styles as $key => $sb ) {
@@ -1023,28 +448,5 @@ class Page {
 			}
 		}
 		return $unused_keys;
-	}
-
-	/**
-	 * @deprecated
-	 * @see Kirki\App\Services\PageService::toggle_disabled_page_symbols()
-	 */
-	public static function toggle_disabled_page_symbols() {
-        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_id     = (int) HelperFunctions::sanitize_text( isset( $_POST['post_id'] ) ? $_POST['post_id'] : get_the_ID() );
-		$symbol_type = HelperFunctions::sanitize_text( isset( $_POST['symbol_type'] ) ? $_POST['symbol_type'] : null );
-		$disable     = HelperFunctions::sanitize_text( isset( $_POST['disable'] ) ? $_POST['disable'] : null );
-
-		if ( $post_id && $symbol_type && $disable ) {
-			$prev_status = get_post_meta( $post_id, KIRKI_META_NAME_FOR_PAGE_HF_SYMBOL_DISABLE_STATUS, true );
-			if ( ! isset( $prev_status ) || ! is_array( $prev_status ) ) {
-				$prev_status = array();
-			}
-			$disable        = filter_var( $disable, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE ) ?? false;
-			$current_status = array_merge( $prev_status, array( $symbol_type => $disable ) );
-			update_post_meta( $post_id, KIRKI_META_NAME_FOR_PAGE_HF_SYMBOL_DISABLE_STATUS, $current_status );
-			wp_send_json( array( 'status' => 'Page data saved.' ) );
-		}
-		wp_send_json( array( 'status' => 'Page data save failed!' ) );
 	}
 }

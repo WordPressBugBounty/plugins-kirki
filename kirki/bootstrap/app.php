@@ -4,8 +4,11 @@ defined('ABSPATH') || exit;
 
 use Kirki\Framework\Application;
 
-return Application::configure(KIRKI_PLUGIN_PATH)
+Application::configure(KIRKI_PLUGIN_PATH)
     ->use_routing(KIRKI_PLUGIN_PATH . '/routes/api.php')
     ->use_prefix(KIRKI_PREFIX)
-    ->use_app_mode(KIRKI_ENV_MODE)
-    ->boot();
+    ->use_app_mode(KIRKI_ENV_MODE);
+
+add_action('init', function() {
+    return Application::get_instance()->boot();
+}, 0);

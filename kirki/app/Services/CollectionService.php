@@ -15,9 +15,6 @@ use function Kirki\Framework\with_prefix;
 
 /**
  * Business logic for content manager collections (parent posts).
- *
- * Mirrors the legacy ContentManagerHelper parent-post behaviour while keeping
- * data access in the model layer.
  */
 class CollectionService
 {
@@ -32,6 +29,22 @@ class CollectionService
         return Collection::with(['fields', 'basic_fields', 'preset_type'])
             ->with_count('items')
             ->paginate($filters->limit, $filters->page);
+    }
+
+    /**
+     * Get the minimal data of every collection (newest first) needed to
+     * register its post type. Plain arrays, not models, since only these
+     * three columns are loaded.
+     *
+     * @return array<int, array{id: string, title: string, slug: string}>
+     */
+    public function get_all_for_registration()
+    {
+        return Collection::query()
+            ->select('ID as id', 'post_name as slug', 'post_title as title')
+            ->order_by('ID', 'desc')
+            ->get()
+            ->to_array();
     }
 
     /**

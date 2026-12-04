@@ -17,6 +17,7 @@ use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionParameter;
 use function Kirki\Framework\app;
+use function Kirki\Framework\throw_anyway;
 trait DependencyResolvable
 {
     /**
@@ -35,7 +36,7 @@ trait DependencyResolvable
         if ($parameter->isDefaultValueAvailable()) {
             return $parameter->getDefaultValue();
         }
-        throw new ReflectionException(\sprintf('Unable to resolve primitive parameter "%s" in class "%s".', $parameter->getName(), $parameter->getDeclaringClass()->getName()));
+        throw_anyway(\sprintf('Unable to resolve primitive parameter "%s" in class "%s".', $parameter->getName(), $parameter->getDeclaringClass()->getName()), ReflectionException::class);
     }
     /**
      * Resolve the method dependencies.

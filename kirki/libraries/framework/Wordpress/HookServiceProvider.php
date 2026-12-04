@@ -14,6 +14,9 @@ namespace Kirki\Framework\Wordpress;
 \defined('ABSPATH') || exit;
 use Kirki\Framework\ServiceProvider;
 use Kirki\Framework\Wordpress\Hooks\Actions\FlushQueuedCookies;
+use Kirki\Framework\Wordpress\Hooks\Actions\InvalidateSessionOnLogout;
+use Kirki\Framework\Wordpress\Hooks\Actions\MigrateSessionOnLogin;
+use Kirki\Framework\Wordpress\Hooks\Actions\SaveSession;
 use Kirki\Framework\Wordpress\Hooks\Actions\VersionUpdate;
 use Kirki\Framework\Wordpress\Hooks\Actions\RegisterRestApi;
 use Kirki\Framework\Wordpress\Hooks\Actions\RegisterSiteRoutes;
@@ -27,7 +30,7 @@ class HookServiceProvider extends ServiceProvider
      *
      * @since 1.0.0
      */
-    protected static $defaults = ['actions' => [RegisterRestApi::class, RegisterSiteRoutes::class, VersionUpdate::class, FlushQueuedCookies::class], 'filters' => [FlushRestCookies::class]];
+    protected static $defaults = ['actions' => [RegisterRestApi::class, RegisterSiteRoutes::class, VersionUpdate::class, FlushQueuedCookies::class, SaveSession::class, MigrateSessionOnLogin::class, InvalidateSessionOnLogout::class], 'filters' => [FlushRestCookies::class]];
     /**
      * Register the hooks to the application.
      *
@@ -97,11 +100,11 @@ class HookServiceProvider extends ServiceProvider
     {
         $actions = $this->app->tagged('hook.actions');
         foreach ($actions as $action) {
-            add_action($action->get_name(), [$action, 'handle'], $action->get_priority(), $action->get_args_count());
+            ActionHook::add($action->get_name(), [$action, 'handle'], $action->get_priority(), $action->get_args_count());
         }
         $filters = $this->app->tagged('hook.filters');
         foreach ($filters as $filter) {
-            add_filter($filter->get_name(), [$filter, 'handle'], $filter->get_priority(), $filter->get_args_count());
+            FilterHook::add($filter->get_name(), [$filter, 'handle'], $filter->get_priority(), $filter->get_args_count());
         }
     }
 }

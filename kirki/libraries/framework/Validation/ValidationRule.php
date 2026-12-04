@@ -269,6 +269,10 @@ abstract class ValidationRule extends Fluent
     /** 
      * Set the custom messages to return.
      *
+     * With no custom messages now or before, the default messages built by the constructor are
+     * exactly what recomputing would give, so the per-check lookups are skipped. A subclass whose
+     * default messages depend on the name, value, or data must override this method.
+     *
      * @param array $messages The custom messages to return.
      *
      * @return $this
@@ -277,6 +281,9 @@ abstract class ValidationRule extends Fluent
      */
     public function sync_custom_messages(array $messages)
     {
+        if ($messages === [] && $this->custom_messages === []) {
+            return $this;
+        }
         $this->custom_messages = $messages;
         $this->sync_default_messages_with_custom_messages();
         return $this;
@@ -345,7 +352,11 @@ abstract class ValidationRule extends Fluent
      */
     protected function replace_message_placeholders(string $message, array $placeholders = [])
     {
-        $placeholders = \array_merge(['name' => $this->name, 'args' => \is_array($this->args) ? Arr::join(Arr::reject($this->args, fn($arg) => !\is_string($arg) && !\is_numeric($arg)), ', ') : (string) $this->args], $placeholders);
+        $placeholders = \array_merge([
+            // 'name' => $this->name, // We may want to include the name in the placeholders, but it's commented out for now.
+            'name' => '',
+            'args' => \is_array($this->args) ? Arr::join(Arr::reject($this->args, fn($arg) => !\is_string($arg) && !\is_numeric($arg)), ', ') : (string) $this->args,
+        ], $placeholders);
         $placeholders = Arr::map($placeholders, fn($placeholder) => \is_array($placeholder) ? \implode(', ', $placeholder) : $placeholder);
         foreach ($placeholders as $key => $value) {
             $placeholder = '{' . $key . '}';

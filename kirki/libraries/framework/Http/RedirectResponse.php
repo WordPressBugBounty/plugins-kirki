@@ -11,9 +11,13 @@ namespace Kirki\Framework\Http;
 
 \defined('ABSPATH') || exit;
 use Kirki\Framework\Http\Concerns\InteractsWithCookies;
+use Kirki\Framework\Http\Concerns\InteractsWithFlashData;
+use Kirki\Framework\Managers\SessionManager;
+use function Kirki\Framework\app;
 class RedirectResponse
 {
     use InteractsWithCookies;
+    use InteractsWithFlashData;
     /**
      * The redirect target URL.
      *
@@ -76,8 +80,27 @@ class RedirectResponse
      */
     public function send()
     {
-        $this->cookie_manager()->flush_queued_cookies();
+        $this->prepare_send();
         wp_safe_redirect($this->url, $this->status);
         exit;
+    }
+    /**
+     * Persist the session and emit queued cookies before the redirect is issued.
+     *
+     * Ordering is load-bearing: starting or changing the session queues the
+     * identifier cookie, and the flush is what actually emits it. Flushing first
+     * would send the redirect without the cookie, orphaning the stored session.
+     *
+     * Kept separate from send() so the ordering stays testable, since send()
+     * itself terminates the request.
+     *
+     * @return void
+     *
+     * @since 1.0.0
+     */
+    protected function prepare_send()
+    {
+        app(SessionManager::class)->save();
+        $this->cookie_manager()->flush_queued_cookies();
     }
 }

@@ -29,6 +29,7 @@ use function Kirki\Framework\Polyfill\array_find_key;
 use function Kirki\Framework\Polyfill\array_first;
 use function Kirki\Framework\Polyfill\array_last;
 use function Kirki\Framework\Polyfill\str_contains;
+use function Kirki\Framework\throw_anyway;
 use function Kirki\Framework\value;
 class Arr
 {
@@ -59,7 +60,7 @@ class Arr
             case \is_object($items):
                 return (array) $items;
             default:
-                throw new InvalidArgumentException('Items cannot be represented by a scalar value.');
+                throw_anyway('Items cannot be represented by a scalar value.', InvalidArgumentException::class);
         }
     }
     /**
@@ -260,6 +261,42 @@ class Arr
         }
         $array[\array_shift($keys)] = $value;
         return $array;
+    }
+    /**
+     * Remove one or many keys from an array using dot notation.
+     *
+     * @param array $array The array to remove the keys from.
+     * @param string|array $keys The key or keys to remove.
+     *
+     * @return void
+     *
+     * @since 1.0.0
+     */
+    public static function forget(&$array, $keys)
+    {
+        $original =& $array;
+        $keys = (array) $keys;
+        if (\count($keys) === 0) {
+            return;
+        }
+        foreach ($keys as $key) {
+            if (static::exists($array, $key)) {
+                unset($array[$key]);
+                continue;
+            }
+            $parts = \explode('.', $key);
+            $array =& $original;
+            while (\count($parts) > 1) {
+                $part = \array_shift($parts);
+                if (isset($array[$part]) && \is_array($array[$part])) {
+                    $array =& $array[$part];
+                } else {
+                    continue 2;
+                }
+            }
+            unset($array[\array_shift($parts)]);
+        }
+        $array =& $original;
     }
     /**
      * Pluck the array by a key

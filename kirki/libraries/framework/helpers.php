@@ -11,18 +11,22 @@ namespace Kirki\Framework;
 
 \defined('ABSPATH') || exit;
 use Closure;
+use Exception;
 use Faker\Factory;
 use Faker\Generator;
 use Kirki\Framework\Application;
+use Kirki\Framework\Cache\CacheManager;
 use Kirki\Framework\Collections\Collection;
 use Kirki\Framework\Database\Migrations\Migrator;
 use Kirki\Framework\Http\Cookie;
 use Kirki\Framework\Http\Request;
 use Kirki\Framework\Managers\CookieManager;
+use Kirki\Framework\Managers\SessionManager;
 use Kirki\Framework\Http\RedirectResponse;
 use Kirki\Framework\Wordpress\User;
 use Kirki\Framework\Http\Response;
 use Kirki\Framework\Supports\Arr;
+use Kirki\Framework\Supports\ErrorBag;
 use Kirki\Framework\Supports\HigherOrderTapProxy;
 use Kirki\Framework\Supports\MessagesBag;
 use Kirki\Framework\Supports\Str;
@@ -255,6 +259,120 @@ if (!\function_exists('Kirki\\Framework\\cookie')) {
         return $manager->make($name, $value, $minutes, $path, $domain, $secure, $http_only, $raw, $same_site);
     }
 }
+if (!\function_exists('Kirki\\Framework\\session')) {
+    /**
+     * Access the session store.
+     *
+     * With no arguments the manager is returned. A string key reads a value,
+     * and an array writes each key and value pair.
+     *
+     * @param string|array|null $key
+     * @param mixed $default
+     *
+     * @return ($key is null ? SessionManager : ($key is array ? null : mixed))
+     *
+     * @since 1.0.0
+     */
+    function session($key = null, $default = null)
+    {
+        $manager = app('session');
+        if (\is_null($key)) {
+            return $manager;
+        }
+        if (\is_array($key)) {
+            $manager->put($key);
+            return null;
+        }
+        return $manager->get($key, $default);
+    }
+}
+if (!\function_exists('Kirki\\Framework\\cache')) {
+    /**
+     * Access the cache.
+     *
+     * With no arguments the manager is returned. A string key reads a value, and an array
+     * writes each key and value pair using the second argument as the time to live.
+     *
+     * @param string|array|null $key
+     * @param mixed $default The default on a read, or the time to live on a write.
+     *
+     * @return ($key is null ? CacheManager : ($key is array ? bool : mixed))
+     *
+     * @since 1.0.0
+     */
+    function cache($key = null, $default = null)
+    {
+        $manager = app('cache');
+        if (\is_null($key)) {
+            return $manager;
+        }
+        if (\is_array($key)) {
+            return $manager->put_many($key, $default);
+        }
+        return $manager->get($key, $default);
+    }
+}
+if (!\function_exists('Kirki\\Framework\\old')) {
+    /**
+     * Get a value from the input flashed by the previous request.
+     *
+     * @param string|null $key
+     * @param mixed $default
+     *
+     * @return mixed
+     *
+     * @since 1.0.0
+     */
+    function old($key = null, $default = null)
+    {
+        return app('session')->get_old_input($key, $default);
+    }
+}
+if (!\function_exists('Kirki\\Framework\\errors')) {
+    /**
+     * Get the validation errors flashed by the previous request.
+     *
+     * @return ErrorBag
+     *
+     * @since 1.0.0
+     */
+    function errors()
+    {
+        $errors = app('session')->get('errors', []);
+        return new ErrorBag(\is_array($errors) ? $errors : []);
+    }
+}
+if (!\function_exists('Kirki\\Framework\\back')) {
+    /**
+     * Redirect back to the page the visitor came from.
+     *
+     * Resolves the WordPress referer first, then a previously recorded session
+     * URL when a session is already started, then the given fallback, and
+     * finally the site home URL. Resolving never starts a session.
+     *
+     * @param string|null $fallback
+     * @param int $status
+     *
+     * @return RedirectResponse
+     *
+     * @since 1.0.0
+     */
+    function back($fallback = null, $status = 302)
+    {
+        $url = \function_exists('wp_get_referer') ? wp_get_referer() : \false;
+        if (!\is_string($url) || $url === '') {
+            $session = app('session');
+            $url = $session->is_started() ? $session->previous_url() : null;
+        }
+        if (!\is_string($url) || $url === '') {
+            $url = $fallback;
+        }
+        if (!\is_string($url) || $url === '') {
+            $url = \function_exists('home_url') ? home_url('/') : '/';
+        }
+        return new RedirectResponse($url, $status);
+    }
+}
 if (!\function_exists('Kirki\\Framework\\view')) {
     /**
      * Create a view instance for the given template.
@@ -318,6 +436,60 @@ if (!\function_exists('Kirki\\Framework\\include_view')) {
     function include_view(string $view, array $data = [])
     {
         app(\Kirki\Framework\View\TemplateEngine::class)->include($view, $data, \false);
+    }
+}
+if (!\function_exists('Kirki\\Framework\\start_section')) {
+    /**
+     * Begin capturing a named section for a master layout.
+     *
+     * @param string $name Section name.
+     *
+     * @return void
+     *
+     * @since 2.2.0
+     * @throws \RuntimeException When a section is already being captured.
+     */
+    function start_section(string $name)
+    {
+        app(\Kirki\Framework\View\SectionManager::class)->start($name);
+    }
+}
+if (!\function_exists('Kirki\\Framework\\end_section')) {
+    /**
+     * End the current section capture.
+     *
+     * @return void
+     *
+     * @since 2.2.0
+     * @throws \RuntimeException When no section is being captured.
+     */
+    function end_section()
+    {
+        app(\Kirki\Framework\View\SectionManager::class)->end();
+    }
+}
+if (!\function_exists('Kirki\\Framework\\render_section')) {
+    /**
+     * Render a named section in a master layout template.
+     *
+     * Echoes the captured section content, or the default value
+     * if the section was not defined by the child template.
+     *
+     * @param string $name    Section name.
+     * @param string $default Fallback content when the section was not defined.
+     *
+     * @return void
+     *
+     * @since 2.2.0
+     */
+    function render_section(string $name, string $default = '')
+    {
+        $content = app(\Kirki\Framework\View\SectionManager::class)->get($name, $default);
+        if ($content === '') {
+            return;
+        }
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Section content is trusted template HTML; dynamic values are escaped within the templates.
+        echo $content;
     }
 }
 if (!\function_exists('Kirki\\Framework\\redirect')) {
@@ -749,5 +921,80 @@ if (!\function_exists('Kirki\\Framework\\message')) {
     function message($key, ...$args)
     {
         return app()->make(MessagesBag::class)->get($key, ...$args);
+    }
+}
+if (!\function_exists('Kirki\\Framework\\throw_anyway')) {
+    /**
+     * Throw an exception unconditionally
+     *
+     * @param mixed $message The message to attach, or the primary constructor argument for exceptions with a non-string leading parameter
+     * @param string $exception_class The exception class
+     * @param array $params The rest of the params
+     *
+     * @throws Exception
+     */
+    function throw_anyway($message = "", $exception_class = Exception::class, ...$params)
+    {
+        // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Escaping is handled centrally by the framework's exception handler at the point of output, not at the point of throwing.
+        throw new $exception_class($message, ...$params);
+    }
+}
+if (!\function_exists('Kirki\\Framework\\throw_exception')) {
+    /**
+     * Throw an already-built exception instance unconditionally.
+     *
+     * For call sites that build the exception ahead of time (e.g. a helper method that may
+     * return one of several pre-existing exception instances) rather than constructing one
+     * from a class and arguments, so throw_anyway()'s `new $exception_class(...)` shape
+     * doesn't apply.
+     *
+     * @param Throwable $exception The exception instance to throw.
+     *
+     * @throws Throwable
+     */
+    function throw_exception($exception)
+    {
+        // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Escaping is handled centrally by the framework's exception handler at the point of output, not at the point of throwing.
+        throw $exception;
+    }
+}
+if (!\function_exists('Kirki\\Framework\\throw_if')) {
+    /**
+     * Throw an exception if the condition is satisfied.
+     * 
+     * @param bool $condition The condition to satisfy
+     * @param mixed $message The message to show with the exception, or the primary constructor argument for exceptions with a non-string leading parameter
+     * @param string $exception_class The exception class
+     * @param array $params The other params
+     *
+     * @throws Exception
+     *
+     * @since  1.0.0
+     */
+    function throw_if(bool $condition, $message = "", $exception_class = Exception::class, ...$params)
+    {
+        if ($condition) {
+            throw_anyway($message, $exception_class, ...$params);
+        }
+    }
+}
+if (!\function_exists('Kirki\\Framework\\throw_unless')) {
+    /**
+     * Throw an exception if the condition is satisfied.
+     * 
+     * @param bool $condition The condition to satisfy
+     * @param mixed $message The message to show with the exception, or the primary constructor argument for exceptions with a non-string leading parameter
+     * @param string $exception_class The exception class
+     * @param array $params The other params
+     *
+     * @throws Exception
+     *
+     * @since  1.0.0
+     */
+    function throw_unless(bool $condition, $message = "", $exception_class = Exception::class, ...$params)
+    {
+        if (!$condition) {
+            throw_anyway($message, $exception_class, ...$params);
+        }
     }
 }

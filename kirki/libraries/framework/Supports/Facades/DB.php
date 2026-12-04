@@ -19,13 +19,13 @@ use Kirki\Framework\Facade;
  * @method static void begin_transaction()
  * @method static void commit()
  * @method static void rollback()
- * @method static \Framework\Database\Query\QueryBuilder table(string $table, string|null $as = null)
- * @method static \Framework\Database\Query\Expression raw($value)
+ * @method static \Kirki\Framework\Database\Query\QueryBuilder table(string $table, string|null $as = null)
+ * @method static \Kirki\Framework\Database\Query\Expression raw($value)
  * @method static void enable_query_log()
  * @method static void disable_query_log()
  * @method static void flush_query_log()
  * @method static array get_query_log()
- * @see    \Framework\Database\Connection\DatabaseManager
+ * @see    \Kirki\Framework\Database\Connection\DatabaseManager
  */
 class DB extends Facade
 {

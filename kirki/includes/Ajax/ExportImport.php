@@ -9,7 +9,11 @@
 namespace Kirki\Ajax;
 
 use Kirki\HelperFunctions;
+use Kirki\Framework\Supports\Facades\Http;
 use Kirki\Ajax\Symbol;
+use Kirki\App\Supports\FileHandler;
+use Kirki\App\Supports\Template;
+use Kirki\Framework\Supports\Facades\File;
 
 if (!defined('ABSPATH')) {
 	exit; // Exit if accessed directly.
@@ -299,13 +303,19 @@ class ExportImport
 	public static function download_and_save_zip_file($url, $destination)
 	{
 		// Execute the cURL session
-		$file_content = HelperFunctions::http_get(
-			$url,
+		$response = Http::with_options(
 			array(
-				'timeout' => 300, // Seconds
-				'redirection' => 0,
+				'timeout'            => 300, // Seconds
+				'redirection'        => 0,
+				'reject_unsafe_urls' => true,
 			)
-		);
+		)->get($url);
+
+		if (!$response->successful()) {
+			return false;
+		}
+
+		$file_content = $response->body();
 
 		if (empty($wp_filesystem)) {
 			require_once ABSPATH . '/wp-admin/includes/file.php';
@@ -403,7 +413,7 @@ class ExportImport
 		wp_delete_file($file_destination);
 
 		$temp_folder = 'kirki_temp';
-		$temp_folder_path = HelperFunctions::get_temp_folder_path();
+		$temp_folder_path = FileHandler::get_temp_folder_path();
 
 		// Reopen the filtered ZIP file for extraction
 		$res = $zip->open($filtered_zip_path);
@@ -667,7 +677,7 @@ class ExportImport
 		$wp_filesystem->delete($file_destination);
 
 		// delete temp folder
-		HelperFunctions::delete_directory($temp_folder_path);
+		File::delete($temp_folder_path);
 
 		wp_send_json_success($kirki_json_data);
 	}
@@ -688,7 +698,7 @@ class ExportImport
 		$res = $zip->open($kirki_template_zip_path);
 
 		if ($res === true) {
-			$temp_folder_path = HelperFunctions::get_temp_folder_path();
+			$temp_folder_path = FileHandler::get_temp_folder_path();
 
 			$zip->extractTo($temp_folder_path);
 			$zip->close();
@@ -769,7 +779,7 @@ class ExportImport
 				$kirki_json_data['blocks']['root'] = $root;
 				if ($post_id) {
 					foreach ($kirki_json_data['styles'] as $key => $style) {
-						$style['name'] = HelperFunctions::add_prefix_to_class_name('post-' . $post_id, $style['name']);
+						$style['name'] = Template::add_prefix_to_class_name($style['name'], 'post-' . $post_id);
 						unset($style['isGlobal']);
 						unset($style['isDefault']);
 						$kirki_json_data['styles'][$key] = $style;
@@ -779,7 +789,7 @@ class ExportImport
 			}
 
 			// delete temp folder
-			HelperFunctions::delete_directory($temp_folder_path);
+			File::delete($temp_folder_path);
 			return $kirki_json_data;
 		}
 
@@ -793,7 +803,7 @@ class ExportImport
 	private static function upload_file($asset_item)
 	{
 		$asset_name = basename($asset_item['url']);
-		$temp_folder_path = HelperFunctions::get_temp_folder_path();
+		$temp_folder_path = FileHandler::get_temp_folder_path();
 		$source_file_path = $temp_folder_path . '/' . $asset_name;
 		if (file_exists($source_file_path)) {
 			$file_name = basename($source_file_path);
@@ -832,22 +842,6 @@ class ExportImport
 		}
 
 		return null;
-	}
-
-
-	public static function delete_directory($dirname)
-	{
-		global $wp_filesystem;
-		if (empty($wp_filesystem)) {
-			require_once ABSPATH . '/wp-admin/includes/file.php';
-			WP_Filesystem();
-		}
-
-		if ($wp_filesystem->exists($dirname)) {
-			return $wp_filesystem->delete($dirname, true);
-		}
-
-		return false;
 	}
 
 	/**

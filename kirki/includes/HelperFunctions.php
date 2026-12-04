@@ -17,19 +17,29 @@ use Kirki\Ajax\Page;
 use Kirki\Ajax\RBAC;
 use Kirki\Staging;
 use Kirki\Ajax\Symbol;
-use Kirki\Ajax\UserData;
 use Kirki\Ajax\Users;
 use Kirki\Ajax\WpAdmin;
-use Kirki\API\ContentManager\ContentManagerHelper;
-use Kirki\App\Supports\Facades\Page as FacadesPage;
-use Kirki\App\Supports\FileHandler;
+use Kirki\App\Constants\GlobalDataKeys;
+use Kirki\App\DTO\Collaboration\CreateCollaborationDTO;
+use Kirki\App\Services\CollaborationService;
+use Kirki\App\Supports\ContentManager as ContentManagerSupport;
+use Kirki\App\Supports\EditorPreview;
+use Kirki\App\Supports\Facades\GlobalData;
+use Kirki\App\Supports\Facades\Page as PageFacade;
+use Kirki\App\Supports\PageUrl;
 use Kirki\App\Supports\Role;
+use Kirki\App\Utils\PostUtil;
+use Kirki\Framework\Sanitizer;
+use Kirki\Framework\Supports\Facades\Http;
 use Kirki\Frontend\Preview\DataHelper;
 use Kirki\Frontend\Preview\Preview;
 use WP_Post;
 use WP_Query;
 use WP_Term;
 use WP_User;
+
+use function Kirki\Framework\app;
+use function Kirki\Framework\user;
 
 /**
  * HelperFunctions Class
@@ -38,7 +48,6 @@ class HelperFunctions
 {
 
 	public static $custom_sections = [];
-	public static $global_session_id = false;
 
 	private static $posts_where_filter_params = array();
 	/**
@@ -50,12 +59,12 @@ class HelperFunctions
 	public static function is_kirki_type_data($post_id = false, $staging_version = false)
 	{
 		if (!$post_id) {
-			$post_id = self::get_post_id_if_possible_from_url();
+			$post_id = PostUtil::get_post_id_from_url();
 			if (!$post_id)
 				return false;
 		}
 
-		if (!self::is_editor_mode_is_kirki($post_id)) {
+		if (!PageFacade::is_kirki_editor_mode($post_id)) {
 			return false;
 		}
 		if ($staging_version) {
@@ -68,31 +77,11 @@ class HelperFunctions
 			$kirki_data['blocks'] = null;
 		}
 
-		$styles = self::get_page_styleblocks($post_id, $staging_version);
+		$styles = PageFacade::get_page_styleblocks($post_id, $staging_version);
 
 		$kirki_data['styles'] = isset($styles) ? $styles : '';
 
 		return $kirki_data;
-	}
-
-	/**
-	 * @deprecated
-	 * @see \Kirki\App\Utils\PostUtil::get_post_id_from_url()
-	 */
-	public static function get_post_id_if_possible_from_url()
-	{
-		if (isset($GLOBALS['wp']->query_vars[KIRKI_CONTENT_MANAGER_PREFIX . '_child_post'])) {
-			return $GLOBALS['wp']->query_vars[KIRKI_CONTENT_MANAGER_PREFIX . '_child_post'];
-		} else if (isset($GLOBALS['wp']->query_vars[KIRKI_CONTENT_MANAGER_PREFIX . '_parent_post']) && false) {//disable content manager archive page logic
-			return $GLOBALS['wp']->query_vars[KIRKI_CONTENT_MANAGER_PREFIX . '_parent_post'];
-		}
-
-		$post_id = get_the_ID();
-		$post_id = self::sanitize_text(isset($_GET['post_id']) ? $_GET['post_id'] : $post_id);
-		$post_id = self::sanitize_text(isset($_POST['post_id']) ? $_POST['post_id'] : $post_id);
-		$post_id = self::sanitize_text(isset($_GET['p']) ? $_GET['p'] : $post_id);
-
-		return (int) $post_id;
 	}
 
 	/**
@@ -127,7 +116,7 @@ class HelperFunctions
 	public static function get_all_user_roles_by_access_levels($access_levels = array())
 	{
 		$all_roles = RBAC::get_all_roles();
-		$roles_with_access = RBAC::get_access_level($all_roles);
+		$roles_with_access = Role::get_access_levels_by_roles($all_roles);
 
 		$filtered_roles = [];
 
@@ -208,7 +197,17 @@ class HelperFunctions
 						'type' => 'COLLABORATION_UPDATE_GLOBAL_STYLE',
 						'payload' => array('styleBlock' => $global_style_blocks_for_collaboration),
 					);
-					Collaboration::save_action_to_db('global', 0, $data, 1, $session_id);
+					app(CollaborationService::class)->save_action(
+						CreateCollaborationDTO::from_array(
+							array(
+								'session_id' => $session_id,
+								'parent'     => 'global',
+								'parent_id'  => 0,
+								'data'       => $data,
+								'status'     => 1,
+							)
+						)
+					);
 				}
 			}
 
@@ -233,17 +232,17 @@ class HelperFunctions
 
 		if (isset($page_data['customFonts'])) {
 			//save others data if isset. this is for template import
-			$custom_fonts = self::get_global_data_using_key(KIRKI_USER_CUSTOM_FONTS_META_KEY);
+			$custom_fonts = GlobalData::get(GlobalDataKeys::CUSTOM_FONTS);
 			foreach ($page_data['customFonts'] as $key => $cf) {
 				$custom_fonts[$key] = $cf;
 			}
-			self::update_global_data_using_key(KIRKI_USER_CUSTOM_FONTS_META_KEY, $custom_fonts);
+			GlobalData::update(GlobalDataKeys::CUSTOM_FONTS, $custom_fonts);
 			unset($page_data['customFonts']);
 		}
 
 		if (isset($page_data['viewportList'])) {
 			//save others data if isset. this is for template import
-			$controller_data = self::get_global_data_using_key(KIRKI_USER_CONTROLLER_META_KEY);
+			$controller_data = GlobalData::get(GlobalDataKeys::UI_CONTROLLER);
 			if (!$controller_data) {
 				$init = array(
 					'active' => 'md',
@@ -262,7 +261,7 @@ class HelperFunctions
 				);
 			}
 
-			HelperFunctions::update_global_data_using_key(KIRKI_USER_CONTROLLER_META_KEY, $controller_data);
+			GlobalData::update(GlobalDataKeys::UI_CONTROLLER, $controller_data);
 			unset($page_data['viewportList']);
 		}
 
@@ -281,219 +280,16 @@ class HelperFunctions
 		return $version_where_saved;
 	}
 
-	/**
-	 * 
-	 */
-	function abc()
-	{
-
-	}
-
-	/**
-	 * This function will return page style blocks from option meta and post meta
-	 * post meta for migration and option meta for global style block
-	 *
-	 * @param int $post_id post id.
-	 * @return object
-	 * 
-	 * @todo: 
-	 * 
-	 * @deprecated
-	 * @see Kirki\App\Managers\PageManager::get_page_styleblocks()
-	 */
-	public static function get_page_styleblocks($post_id, $stage_version = false)
-	{
-		return FacadesPage::get_page_styleblocks($post_id, $stage_version);
-
-		// $random_style_blocks = get_post_meta($post_id, KIRKI_GLOBAL_STYLE_BLOCK_META_KEY . '_random', true);
-		// $global_style_blocks = self::get_global_data_using_key(KIRKI_GLOBAL_STYLE_BLOCK_META_KEY);
-
-		// $random_style_blocks = self::fix_duplicate_class_name_from_random_sbs($random_style_blocks, $global_style_blocks);
-
-		// $merged_style_blocks = array();
-		// if ($random_style_blocks) {
-		// 	$merged_style_blocks = array_merge($merged_style_blocks, $random_style_blocks);
-		// }
-		// if ($global_style_blocks) {
-		// 	$merged_style_blocks = array_merge($merged_style_blocks, $global_style_blocks);
-		// }
-
-		// $published_version = Staging::get_published_stage_version($post_id);
-		// if ($published_version && $stage_version !== $published_version) {
-		// 	$staging_style_blocks = array();
-		// 	$meta_key = Staging::get_staged_meta_name(KIRKI_GLOBAL_STYLE_BLOCK_META_KEY, $post_id, $stage_version);
-		// 	$stage_style = get_post_meta($post_id, $meta_key, true);
-		// 	if ($stage_style)
-		// 		$staging_style_blocks = array_merge($staging_style_blocks, $stage_style);
-
-		// 	$meta_key = $meta_key . '_random';
-		// 	$stage_style = get_post_meta($post_id, $meta_key, true);
-		// 	if ($stage_style)
-		// 		$staging_style_blocks = array_merge($staging_style_blocks, $stage_style);
-		// 	if ($stage_version)
-		// 		$merged_style_blocks = self::merge_style_blocks($merged_style_blocks, $staging_style_blocks);
-		// 	else
-		// 		$merged_style_blocks = self::merge_style_blocks($staging_style_blocks, $merged_style_blocks);
-		// }
-
-		// return $merged_style_blocks;
-	}
-
-	/**
-	 * @deprecated
-	 * @see Kirki\App\Managers\PageManager::merge_style_blocks()
-	 */
-	public static function merge_style_blocks($a, $b)
-	{
-		$names_in_a = [];
-		foreach ($a as $val) {
-			if (!empty($val['name']) && is_string($val['name'])) {
-				$names_in_a[strtolower($val['name'])] = true;
-			}
-		}
-
-		$names_in_b = [];
-		foreach ($b as $val) {
-			if (!empty($val['name']) && is_string($val['name'])) {
-				$names_in_b[strtolower($val['name'])] = true;
-			}
-		}
-
-		foreach ($b as $id_b => &$value_b) {
-			if (empty($value_b['name']) || !is_string($value_b['name'])) {
-				continue;
-			}
-
-			$b_name = strtolower($value_b['name']);
-
-			// If same ID exists in A, remove it first (old behavior)
-			if (isset($a[$id_b])) {
-				unset($a[$id_b]);
-				if (isset($names_in_a[$b_name])) {
-					unset($names_in_a[$b_name]);
-				}
-			}
-
-			// If name already exists in A, make it unique
-			if (isset($names_in_a[$b_name])) {
-				$i = 1;
-				while (isset($names_in_a[$b_name . '_' . $i]) || isset($names_in_b[$b_name . '_' . $i])) {
-					$i++;
-				}
-				$new_name = $value_b['name'] . '_' . $i;
-
-				foreach ($b as &$v) {
-					if (isset($v['name']) && is_array($v['name'])) {
-						$v['name'] = array_map(fn($item) => $item === $value_b['name'] ? $new_name : $item, $v['name']);
-					}
-				}
-
-				$value_b['name'] = $new_name;
-				unset($names_in_b[$b_name]);
-				$names_in_b[strtolower($new_name)] = true;
-			}
-		}
-		unset($value_b);
-
-		// Use array_merge to keep old semantics
-		return array_merge($a, $b);
-	}
-
-
-	/**
-	 * @deprecated
-	 * @see Kirki\App\Managers\PageManager::resolve_duplicate_current_style_block_names()
-	 */
-	private static function fix_duplicate_class_name_from_random_sbs($random_style_blocks, $global_style_blocks)
-	{
-		$global_class_names = [];
-		$random_class_names = [];
-		if ($global_style_blocks) {
-			foreach ($global_style_blocks as $key => $value) {
-				if (isset($value['name']) && is_string($value['name'])) {
-					$global_class_names[self::get_class_name_from_string($value['name'])] = true;
-				}
-			}
-		}
-		if ($random_style_blocks) {
-			foreach ($random_style_blocks as $key => $value) {
-				if (isset($value['name']) && is_string($value['name'])) {
-					$random_class_names[self::get_class_name_from_string($value['name'])] = true;
-				}
-			}
-		}
-
-		$class_match = [];
-		foreach ($random_class_names as $key => $value) {
-			if (isset($global_class_names[$key])) {
-				$class_match[$key] = true;
-			}
-		}
-
-		$class_match = self::check_or_generate_new_class_names($class_match, $global_class_names, $random_class_names);
-
-		if (count($class_match) > 0) {
-			foreach ($random_style_blocks as $key => $value) {
-				if (isset($value['name']) && is_string($value['name'])) {
-					$class_name = self::get_class_name_from_string($value['name']);
-					if (isset($class_match[$class_name])) {
-						$random_style_blocks[$key]['name'] = $class_match[$class_name];
-					}
-				} else if (isset($value['name']) && is_array($value['name'])) {
-					//array
-					foreach ($value['name'] as $key2 => $v2) {
-						$class_name = self::get_class_name_from_string($v2);
-						if (isset($class_match[$class_name])) {
-							$random_style_blocks[$key]['name'][$key2] = $class_match[$class_name];
-						}
-					}
-				}
-			}
-		}
-		return $random_style_blocks;
-	}
-
-	/**
-	 * @deprecated
-	 * @see Kirki\App\Managers\PageManager::make_duplicate_classes_to_unique()
-	 */
-	private static function check_or_generate_new_class_names($class_match, $global_class_names, $random_class_names)
-	{
-		foreach ($class_match as $key => $value) {
-			$temp_class = $key;
-			$found = true;
-			while ($found) {
-				if (isset($global_class_names[$temp_class]) || isset($random_class_names[$temp_class])) {
-					$temp_class = $temp_class . '-copy';
-				} else {
-					$found = false;
-				}
-			}
-			$class_match[$key] = $temp_class;
-		}
-		return $class_match;
-	}
-
-	/**
-	 * @deprecated
-	 * @see Kirki\App\Managers\PageManager::normalize_style_block_name()
-	 */
-	public static function get_class_name_from_string($s)
-	{
-		$s = strtolower(str_replace(' ', '-', $s));
-		return $s;
-	}
-
 	public static function get_selector_from_sb_name($name)
 	{
 		if (!$name)
 			return '';
 		$class_name = '';
 		if (is_string($name)) {
-			$class_name = '.' . self::get_class_name_from_string($name);
+			$class_name = '.' . PageFacade::normalize_style_block_name($name);
 		} else {
 			foreach ($name as $key2 => $cn) {
-				$class_name .= '.' . self::get_class_name_from_string($cn);
+				$class_name .= '.' . PageFacade::normalize_style_block_name($cn);
 			}
 		}
 		return $class_name;
@@ -504,13 +300,13 @@ class HelperFunctions
 	 * post meta for migration and option meta for global style block
 	 *
 	 * @param int    $post_id post id.
-	 * @param object $style_blocks styleblocks.
+	 * @param array $style_blocks styleblocks.
 	 * 
 	 * @deprecated the method is not used anymore. handle separately in GlobalDataManager and PageManager
 	 */
 	public static function update_page_styleblocks($post_id, $style_blocks)
 	{
-		$prev_style_blocks = self::get_page_styleblocks($post_id);
+		$prev_style_blocks = PageFacade::get_page_styleblocks($post_id);
 		$style_blocks = array_merge($prev_style_blocks, $style_blocks);
 
 		$global_style_blocks = array();
@@ -521,72 +317,8 @@ class HelperFunctions
 			}
 		}
 
-		self::save_global_style_blocks($global_style_blocks);
-		self::save_random_style_blocks($post_id, $style_blocks);
-	}
-
-	/**
-	 * Save global style blocks in option table. Also save collaboration data.
-	 *
-	 * @param array $style //take styleblocs if isDefault and isGlobal key is true.
-	 * @return void
-	 * @deprecated
-	 * @see Kirki\App\Managers\GlobalDataManager::update_deprecated_global_style_blocks()
-	 */
-	public static function save_global_style_blocks($style)
-	{
-		// $session_id = self::sanitize_text(isset($_REQUEST['session_id']) ? $_REQUEST['session_id'] : '');
-		self::update_global_data_using_key(KIRKI_GLOBAL_STYLE_BLOCK_META_KEY, $style);
-
-		// if($session_id){
-		// 	// cause template import also called this method without session_id
-		// 	$data = array(
-		// 		'type'    => 'COLLABORATION_UPDATE_GLOBAL_STYLE',
-		// 		'payload' => array( 'styleBlock' => $style ),
-		// 	);
-		// 	Collaboration::save_action_to_db( 'global', 0, $data, 1, $session_id);
-		// }
-	}
-
-	/**
-	 * Save post related random style blocks in option table. Also save collaboration data.
-	 *
-	 * @param array $post_id //current post id.
-	 * @param array $style //take styleblocs if not isDefault and isGlobal key is true.
-	 * @return void
-	 * @deprecated
-	 * @see Kirki\App\Managers\PageManager::save_style_blocks()
-	 */
-	public static function save_random_style_blocks($post_id, $style)
-	{
-		update_post_meta($post_id, KIRKI_GLOBAL_STYLE_BLOCK_META_KEY . '_random', $style);
-		// $data = array(
-		// 	'type'    => 'COLLABORATION_UPDATE_GLOBAL_STYLE',
-		// 	'payload' => array( 'styleBlock' => $style ),
-		// );
-		//Collaboration::save_action_to_db( 'post', $post_id, $data, 1 );
-	}
-
-	/**
-	 * Save staged style blocks for a specific post and stage version.
-	 *
-	 * @param int    $post_id       Post ID.
-	 * @param string $meta_key      Style block meta key, the same one the published version uses.
-	 * @param array  $styles        Styles array to save.
-	 * @param int|false $stage_version Stage version, false saves the published value.
-	 * 
-	 * @deprecated
-	 * @see \Kirki\App\Managers\PageManager::save_deprecated_global_style_blocks()
-	 * @see \Kirki\App\Managers\PageManager::save_style_blocks()
-	 */
-	public static function save_staged_style_blocks($post_id, $meta_key, $styles, $stage_version = false)
-	{
-		FacadesPage::write_page_meta((int) $post_id, $meta_key, $styles, $stage_version);
-		// $data = array(
-		// 	'type'    => 'COLLABORATION_UPDATE_GLOBAL_STYLE',
-		// 	'payload' => array('styleBlock' => $styles),
-		// );
-		// Collaboration::save_action_to_db('post', $post_id, $data, 1);
+		GlobalData::update(KIRKI_GLOBAL_STYLE_BLOCK_META_KEY, $global_style_blocks);
+		PageFacade::save_style_blocks($post_id, $style_blocks);
 	}
 
 	/**
@@ -611,271 +343,7 @@ class HelperFunctions
 			'parentId' => 'body',
 		);
 	}
-	/**
-	 * Get current editor mode is kirki or others
-	 *
-	 * @param int $post_id post id.
-	 * @return bool true if kirki.
-	 * @deprecated 
-	 * @see Kirki\App\Managers\PageManager::is_kirki_editor_mode()
-	 */
-	public static function is_editor_mode_is_kirki($post_id)
-	{
-		$editor_mode = get_post_meta($post_id, KIRKI_META_NAME_FOR_POST_EDITOR_MODE, true);
-		if ('kirki' === $editor_mode) {
-			return true;
-		}
-		return false;
-	}
 
-	/**
-	 * Get post url arr from post id
-	 * preview_url, iframe_url, post_url
-	 *
-	 * @param int $post_id post id.
-	 * @return array
-	 * 
-	 * @deprecated
-	 * @see \Kirki\App\Supports\PageUrl::class
-	 */
-	public static function get_post_url_arr_from_post_id($post_id, $options = array())
-	{
-		$post_perma_link = self::get_page_perma_url($post_id);
-
-		$obj = ['post_url' => $post_perma_link, 'post_id' => $post_id];
-		if (isset($options['ajax_url']) && $options['ajax_url']) {
-			$protocol = strpos(home_url(), 'https://') !== false ? 'https' : 'http';
-			$obj['ajax_url'] = admin_url('admin-ajax.php', $protocol);
-		}
-
-		if (isset($options['preview_url']) && $options['preview_url']) {
-			$preview_url = self::get_page_preview_url($post_id);
-			$obj['preview_url'] = $preview_url;
-		}
-
-		if (isset($options['editor_url']) && $options['editor_url']) {
-			$obj['editor_url'] = add_query_arg(
-				array(
-					'action' => KIRKI_EDITOR_ACTION,
-				),
-				$post_perma_link
-			);
-
-			if (HelperFunctions::is_api_call_from_editor_preview() && HelperFunctions::is_api_header_post_editor_preview_token_valid()) {
-				$headers = self::getallheaders();
-				$obj['editor_url'] = add_query_arg(
-					array(
-						'editor-preview-token' => isset($headers['Editor-Preview-Token']) ? $headers['Editor-Preview-Token'] : null,
-					),
-					$obj['editor_url']
-				);
-			}
-		}
-		if (isset($options['iframe_url']) && $options['iframe_url']) {
-			$iframe_url_params = array(
-				'action' => KIRKI_EDITOR_ACTION,
-				'load_for' => 'kirki-iframe',
-				'post_id' => $post_id,
-			);
-			if (isset($_GET['editor-preview-token'])) {
-				$iframe_url_params['editor-preview-token'] = self::sanitize_text($_GET['editor-preview-token']);
-			}
-			$obj['iframe_url'] = add_query_arg(
-				$iframe_url_params,
-				$post_perma_link
-			);
-		}
-
-		if (isset($options['nonce']) && $options['nonce']) {
-			$obj['nonce'] = wp_create_nonce('wp_rest');
-		}
-
-		if (isset($options['editor_preview_token']) && $options['editor_preview_token']) {
-			$obj['editor_preview_token'] = isset($_GET['editor-preview-token']) ? self::sanitize_text($_GET['editor-preview-token']) : false;
-		}
-
-		if (isset($options['site_url']) && $options['site_url']) {
-			$obj['site_url'] = get_site_url();
-		}
-
-		if (isset($options['admin_url']) && $options['admin_url']) {
-			$obj['admin_url'] = get_admin_url();
-		}
-
-		if (isset($options['core_plugin_url']) && $options['core_plugin_url']) {
-			$obj['core_plugin_url'] = KIRKI_CORE_PLUGIN_URL;
-		}
-
-		if (isset($options['rest_url']) && $options['rest_url']) {
-			try {
-				$rest_url = rest_url();
-				$obj['rest_url'] = $rest_url;
-			} catch (\Throwable $th) {
-				$obj['rest_url'] = '';
-			}
-		}
-
-		return $obj;
-	}
-
-	/**
-	 * @deprecated
-	 * @see \Kirki\App\Supports\PageUrl::get_preview_url()
-	 */
-	private static function get_page_preview_url($post_id)
-	{
-		$post = get_post($post_id);
-		if ($post && $post->post_type === 'kirki_template') {
-			$conditions = get_post_meta($post->ID, 'kirki_template_conditions', true);
-
-			$d = self::get_collection_items_from_conditions($conditions);
-			if ($d['type'] === 'post' && count($d['data']) > 0) {
-				return self::get_page_perma_url($d['data'][0]['ID']);
-			}
-			if ($d['type'] === 'user' && count($d['data']) > 0) {
-				return get_author_posts_url($d['data'][0]['ID']);
-			}
-			if ($d['type'] === 'term' && count($d['data']) > 0) {
-				return get_term_link($d['data'][0]['ID']);
-			}
-		}
-		return self::get_page_perma_url($post_id);
-	}
-
-	/**
-	 * @deprecated
-	 * @see \Kirki\App\Supports\PageUrl::get_page_permalink()
-	 */
-	private static function get_page_perma_url($post_id)
-	{
-		$post_perma_link = get_permalink($post_id);
-		$protocol = strpos(home_url(), 'https://') !== false ? 'https' : 'http';
-		if ($protocol === 'https') {
-			$post_perma_link = str_replace('http://', 'https://', $post_perma_link);
-		} else {
-			$post_perma_link = str_replace('https://', 'http://', $post_perma_link);
-		}
-
-		return $post_perma_link;
-	}
-
-	/**
-	 * @deprecated
-	 * @see \Kirki\App\Supports\CollectionItem::get_items_from_condition()
-	 */
-	public static function get_collection_items_from_conditions($conditions, $query = '')
-	{
-		$data = [];
-		$type = 'post';
-		$post_type = 'post';
-		$role = '';
-
-		if (is_array($conditions) && count($conditions) > 0) {
-			if (isset($conditions[0]['type'])) {
-				$type = $conditions[0]['type'];
-
-				if ($type === 'post') {
-					$post_type = $conditions[0]['post_type'];
-
-					// if the conditions has from key then it is term. then it will be term type.
-					if (isset($conditions[0]['from']) && $conditions[0]['from'] === 'term') {
-						$type = 'term';
-					}
-				}
-				if ($type === 'user') {
-					$role = $conditions[0]['to'];
-				}
-			} else {
-				//legacy support
-				$post_type = $conditions[0]['category'];
-			}
-		}
-
-
-		$numberposts = 20;
-		$post_status = array('publish', 'draft', 'future');
-
-		if ($type === 'post' && HelperFunctions::user_has_post_edit_access()) { // type will be wordpress post type
-			$arg = array(
-				'post_type' => $post_type,
-				'post_status' => $post_status,
-				'numberposts' => $numberposts,
-				'orderby' => 'ID',
-				'order' => 'DESC',
-			);
-			if ($query) {
-				$arg['s'] = $query;
-			}
-			$posts = get_posts($arg);
-			foreach ($posts as $key => $post) {
-				$data[] = array(
-					'ID' => $post->ID,
-					'title' => $post->post_title,
-				);
-			}
-		}
-
-		if ($type === 'user' && HelperFunctions::user_has_post_edit_access()) {
-			// get all users
-			$arg = array(
-				'role' => $role === '*' ? '' : $role,
-				'number' => $numberposts,
-				'orderby' => 'ID',
-				'order' => 'DESC',
-			);
-
-			if ($query) {
-				$arg['search'] = '*' . $query . '*';
-			}
-
-			$users = get_users($arg);
-			foreach ($users as $key => $user) {
-				$data[] = array(
-					'ID' => $user->ID,
-					'title' => $user->display_name,
-				);
-			}
-		}
-
-		if ($type === 'term' && HelperFunctions::user_has_post_edit_access()) {
-			// conditions 
-			$taxonomy = [];
-
-			foreach ($conditions as $key => $condition) {
-				if ($condition['from'] === 'term') {
-					$taxonomy[] = $condition['where'];
-				}
-			}
-
-			$arg = array(
-				'taxonomy' => $taxonomy,
-				'number' => $numberposts,
-				'orderby' => 'ID',
-				'order' => 'DESC',
-			);
-
-			if ($query) {
-				$arg['search'] = $query;
-			}
-
-			$terms = get_terms($arg);
-
-			if (!is_wp_error($terms) && is_array($terms)) {
-				foreach ($terms as $term) {
-					// Handle both object and array cases safely
-					$term_id = is_object($term) ? $term->term_id : ($term['term_id'] ?? null);
-					$term_name = is_object($term) ? $term->name : ($term['name'] ?? null);
-
-					$data[] = [
-						'ID' => $term_id,
-						'title' => $term_name,
-					];
-				}
-			}
-		}
-
-		return ['data' => $data, 'type' => $type];
-	}
 	/**
 	 * Get post content from content value. like => id, title, description, content
 	 *
@@ -891,7 +359,7 @@ class HelperFunctions
 		}
 
 		if (empty($post_id)) {
-			$post_id = self::get_post_id_if_possible_from_url();
+			$post_id = PostUtil::get_post_id_from_url();
 		}
 
 		$content = null;
@@ -1049,9 +517,9 @@ class HelperFunctions
 			default: {
 				$post = get_post($post_id);
 				if (isset($post) && 0 !== strpos(KIRKI_CONTENT_MANAGER_PREFIX, $post->post_type)) {
-					$meta_key = ContentManagerHelper::get_child_post_meta_key_using_field_id($post->post_parent, $content_value);
+					$meta_key = ContentManagerSupport::get_child_post_meta_key_using_field_id($post->post_parent, $content_value);
 					$content = get_post_meta($post->ID, $meta_key, true);
-					$fields = ContentManagerHelper::get_post_type_custom_field_keys($post->post_parent);
+					$fields = ContentManagerSupport::get_custom_fields_keyed($post->post_parent);
 
 					if (!$content && isset($fields[$content_value], $fields[$content_value]['default_value'])) {
 						$content = $fields[$content_value]['default_value'];
@@ -1443,7 +911,7 @@ class HelperFunctions
 
 	public static function get_custom_fonts_tags()
 	{
-		$custom_fonts = HelperFunctions::get_global_data_using_key(KIRKI_USER_CUSTOM_FONTS_META_KEY);
+		$custom_fonts = GlobalData::get(GlobalDataKeys::CUSTOM_FONTS);
 		if ($custom_fonts) {
 			$s = '';
 			foreach ($custom_fonts as $key => $fonts_data) {
@@ -2227,7 +1695,7 @@ class HelperFunctions
 
 		$related_post_parent_obj = get_post($related_post_parent);
 		if($related_post_parent_obj && str_contains( $related_post_parent_obj->post_type, 'kirki_cm_' )){
-			$related_fields = ContentManagerHelper::get_post_type_custom_field_keys( $post_parent );
+			$related_fields = ContentManagerSupport::get_custom_fields_keyed( $post_parent );
 
 			if ( empty( $related_fields ) || ! is_array( $related_fields ) ) {
 				return $filters;
@@ -2247,7 +1715,7 @@ class HelperFunctions
 					continue;
 				}
 
-				$meta_key = ContentManagerHelper::get_child_post_meta_key_using_field_id( $post_parent, $field_id );
+				$meta_key = ContentManagerSupport::get_child_post_meta_key_using_field_id( $post_parent, $field_id );
 
 				$has_references = $wpdb->get_var(
 					$wpdb->prepare(
@@ -2333,7 +1801,7 @@ class HelperFunctions
 		$post_status = isset($params['post_status']) ? $params['post_status'] : 'publish';
 		$query = isset($params['q']) ? $params['q'] : '';
 		$IDs = isset($params['IDs']) ? $params['IDs'] : [];
-		$related_post_parent = isset($params['related_post_parent']) ? $params['related_post_parent'] : self::get_post_id_if_possible_from_url();
+		$related_post_parent = isset($params['related_post_parent']) ? $params['related_post_parent'] : PostUtil::get_post_id_from_url();
 
 		// add new 
 		$current_page = isset($params['current_page']) ? $params['current_page'] : 1;
@@ -2499,7 +1967,7 @@ class HelperFunctions
 						}
 					}
 				} else {
-					$key = ContentManagerHelper::get_child_post_meta_key_using_field_id($post_parent, $field_name);
+					$key = ContentManagerSupport::get_child_post_meta_key_using_field_id($post_parent, $field_name);
 					$data_type = $filter_item['type'] ?? 'text';
 
 					if (!isset($args['meta_query'])) {
@@ -2631,10 +2099,10 @@ class HelperFunctions
 		if ('none' !== $orderby) {
 			if (isset($name) && str_contains($name, KIRKI_CONTENT_MANAGER_PREFIX) && !in_array($orderby, KIRKI_WORDPRESS_SORT_BY_OPTIONS, true)) {
 				$collection_parent = $post_parent ?: (int) str_replace(KIRKI_CONTENT_MANAGER_PREFIX . '_', '', $name);
-				$custom_fields = ContentManagerHelper::get_post_type_custom_field_keys($collection_parent);
+				$custom_fields = ContentManagerSupport::get_custom_fields_keyed($collection_parent);
 				$field_type = isset($custom_fields[$orderby]['type']) ? $custom_fields[$orderby]['type'] : '';
 				$args['orderby'] = 'number' === $field_type ? 'meta_value_num' : 'meta_value';
-				$args['meta_key'] = ContentManagerHelper::get_child_post_meta_key_using_field_id($collection_parent, $orderby);
+				$args['meta_key'] = ContentManagerSupport::get_child_post_meta_key_using_field_id($collection_parent, $orderby);
 			} elseif ('date' === $orderby) {
 				$args['orderby'] = array('date' => $order, 'ID' => $order);
 			} else {
@@ -2703,7 +2171,7 @@ class HelperFunctions
 
 		if (isset($args['post_type']) && KIRKI_CONTENT_MANAGER_PREFIX === $args['post_type']) {
 			$post_parent = $args['post_parent'];
-			$kirki_content_manager_post_type_fields = ContentManagerHelper::get_post_type_custom_field_keys($post_parent);
+			$kirki_content_manager_post_type_fields = ContentManagerSupport::get_custom_fields_keyed($post_parent);
 		}
 
 		foreach ($posts as $key => &$post) {
@@ -2715,7 +2183,7 @@ class HelperFunctions
 				KIRKI_CONTENT_MANAGER_PREFIX === $post->post_type && is_array($kirki_content_manager_post_type_fields)
 			) {
 				foreach ($kirki_content_manager_post_type_fields as $field_key) {
-					$meta_key = ContentManagerHelper::get_child_post_meta_key_using_field_id($post->post_parent, $field_key['id']);
+					$meta_key = ContentManagerSupport::get_child_post_meta_key_using_field_id($post->post_parent, $field_key['id']);
 					$post->{$field_key['id']} = get_post_meta($post->ID, $meta_key, true);
 
 					if (
@@ -2782,7 +2250,7 @@ class HelperFunctions
 			return;
 		}
 
-		$all_custom_fields = ContentManagerHelper::get_post_type_custom_field_keys($post_parent);
+		$all_custom_fields = ContentManagerSupport::get_custom_fields_keyed($post_parent);
 		$meta_query_args = ['relation' => 'OR'];
 		$reference_where_sql = '';
 
@@ -2790,7 +2258,7 @@ class HelperFunctions
 			if (!$data)
 				continue;
 
-			$meta_key = ContentManagerHelper::get_child_post_meta_key_using_field_id($post_parent, $data['id']);
+			$meta_key = ContentManagerSupport::get_child_post_meta_key_using_field_id($post_parent, $data['id']);
 
 			if (in_array($data['type'], ['text'], true)) {
 				$meta_query_args[] = [
@@ -2854,7 +2322,7 @@ class HelperFunctions
 			)
 		);
 
-		$ref_custom_fields = ContentManagerHelper::get_post_type_custom_field_keys($post_parent);
+		$ref_custom_fields = ContentManagerSupport::get_custom_fields_keyed($post_parent);
 		$meta_conditions = [];
 
 		foreach ($ref_custom_fields as $ref_field) {
@@ -2862,7 +2330,7 @@ class HelperFunctions
 				continue;
 
 			if (in_array($ref_field['type'], ['text'], true)) {
-				$ref_meta_key = ContentManagerHelper::get_child_post_meta_key_using_field_id($post_parent, $ref_field['id']);
+				$ref_meta_key = ContentManagerSupport::get_child_post_meta_key_using_field_id($post_parent, $ref_field['id']);
 				$meta_conditions[] = $wpdb->prepare(
 					"(meta_key = %s AND meta_value LIKE %s)",
 					$ref_meta_key,
@@ -2886,7 +2354,7 @@ class HelperFunctions
 			$nested_matched_ids = self::get_matched_post_ids_recursive($ref_post_parent, $query, $depth + 1, $max_depth);
 
 			if (!empty($nested_matched_ids)) {
-				$meta_key = ContentManagerHelper::get_child_post_meta_key_using_field_id($post_parent, $ref_field['id']);
+				$meta_key = ContentManagerSupport::get_child_post_meta_key_using_field_id($post_parent, $ref_field['id']);
 				$ids = implode(',', array_map('intval', $nested_matched_ids));
 				$ref_post_ids = $wpdb->get_col($wpdb->prepare("SELECT post_id FROM {$wpdb->prefix}kirki_cm_reference WHERE field_meta_key = %s AND ref_post_id IN ($ids)", $meta_key)); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 				$matched_post_ids = array_merge($matched_post_ids, $ref_post_ids);
@@ -2900,7 +2368,7 @@ class HelperFunctions
 	{
 		global $wpdb;
 
-		$allData = ContentManagerHelper::get_post_type_custom_field_keys($post_parent);
+		$allData = ContentManagerSupport::get_custom_fields_keyed($post_parent);
 		$post_ids = [];
 
 		foreach ($allData as $data) {
@@ -3257,36 +2725,14 @@ class HelperFunctions
 	}
 
 	/**
-	 * Check if the user has access to edit/create specific/all post
-	 *
-	 * @param int $post_id post id.
-	 * @return boolean
-	 * 
-	 * @deprecated
-	 * @see Kirki\App\Wordpress\User::has_edit_access()
-	 */
-	public static function user_has_post_edit_access()
-	{
-		return self::has_access(
-			array(
-				KIRKI_ACCESS_LEVELS['FULL_ACCESS'],
-				KIRKI_ACCESS_LEVELS['EDITOR_ACCESS'],
-				KIRKI_ACCESS_LEVELS['CONTENT_ACCESS'],
-			)
-		);
-	}
-
-	/**
 	 * Check if the user has access to editor
 	 *
 	 * @return boolean
 	 */
 	public static function user_has_editor_access()
 	{
-		if (isset($_GET['editor-preview-token'])) {
-			//phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			$editor_preview_token = self::sanitize_text(isset($_GET['editor-preview-token']) ? $_GET['editor-preview-token'] : '');
-			$is_valid_token = self::is_post_editor_preview_token_valid($editor_preview_token);
+		if (!empty(EditorPreview::get_token_from_query_param())) {
+			$is_valid_token = EditorPreview::has_valid_token();
 
 			// Token rides in the URL for this one entry request (a clicked link
 			// can't set headers) — stop it leaking onward via the Referer header
@@ -3297,7 +2743,7 @@ class HelperFunctions
 
 			return $is_valid_token;
 		}
-		return self::has_access(
+		return user()->has_access(
 			array(
 				KIRKI_ACCESS_LEVELS['FULL_ACCESS'],
 				KIRKI_ACCESS_LEVELS['EDITOR_ACCESS'],
@@ -3332,42 +2778,6 @@ class HelperFunctions
 	}
 
 	/**
-	 * Check if the request is from the editor preview.
-	 * 
-	 * @deprecated Use Kirki\App\Supports\EditorPreview::has_valid_token
-	 * @see \Kirki\App\Supports\EditorPreview::has_valid_token()
-	 * @return bool
-	 */
-	public static function is_api_call_from_editor_preview()
-	{
-		// Check the Editor-Preview-Token header
-		$headers = self::getallheaders();
-		$editor_preview_token = isset($headers['Editor-Preview-Token']) ? $headers['Editor-Preview-Token'] : null;
-		if ($editor_preview_token && HelperFunctions::is_post_editor_preview_token_valid($editor_preview_token)) {
-			return true;
-		}
-		return false;
-	}
-
-	/**
-	 * Check if the Editor-Preview-Token header is valid
-	 * 
-	 * @deprecated Use Kirki\App\Supports\EditorPreview::has_valid_token
-	 * @see Kirki\App\Supports\EditorPreview::has_valid_token()
-	 * @return bool
-	 */
-	public static function is_api_header_post_editor_preview_token_valid()
-	{
-		// Check the Editor-Preview-Token header
-		$headers = self::getallheaders();
-		$editor_preview_token = isset($headers['Editor-Preview-Token']) ? $headers['Editor-Preview-Token'] : null;
-		if (HelperFunctions::is_post_editor_preview_token_valid($editor_preview_token)) {
-			return true;
-		}
-		return false;
-	}
-
-	/**
 	 * Check if the current user may read a post (published & not password-locked, or read_post capability).
 	 *
 	 * @param int $post_id post id.
@@ -3386,54 +2796,6 @@ class HelperFunctions
 		}
 
 		return current_user_can('read_post', $post->ID);
-	}
-
-
-	/**
-	 * Check if the Editor-Preview-Token header is valid
-	 * 
-	 * @deprecated Use Kirki\App\Supports\EditorPreview::has_valid_token
-	 * @see Kirki\App\Supports\EditorPreview::has_valid_token()
-	 * @return bool
-	 */
-	public static function is_post_editor_preview_token_valid($token)
-	{
-		$status = HelperFunctions::get_global_data_using_key('kirki_editor_read_only_access_status');
-		if ($status) {
-			$kirki_editor_read_only_access_token = HelperFunctions::get_global_data_using_key('kirki_editor_read_only_access_token');
-			if ($kirki_editor_read_only_access_token && hash_equals((string) $kirki_editor_read_only_access_token, (string) $token)) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/**
-	 * Check if the current user has specific access
-	 *
-	 * @deprecated Use Kirki\App\Wordpress\User::has_access
-	 * @see Kirki\App\Wordpress\User
-	 * @param string|string[] $access_level The access level to check access.
-	 *
-	 */
-	public static function has_access($access_level)
-	{
-		if (!function_exists('wp_get_current_user')) {
-			return false;
-		}
-
-		$user = wp_get_current_user();
-
-		if (!$user || !$user->exists()) {
-			return false;
-		}
-
-		// Resolve via the role map directly — the container-bound User object
-		// isn't guaranteed to be registered when this runs early (plugins_loaded).
-		$role_levels = array_values(Role::get_access_levels_by_roles((array) $user->roles));
-		$required = is_array($access_level) ? $access_level : array($access_level);
-
-		return (bool) array_intersect($required, $role_levels);
 	}
 
 	/**
@@ -3500,7 +2862,7 @@ class HelperFunctions
 	 */
 	public static function user_has_builder_access()
 	{
-		return self::has_access(
+		return user()->has_access(
 			array(
 				KIRKI_ACCESS_LEVELS['FULL_ACCESS'],
 				KIRKI_ACCESS_LEVELS['EDITOR_ACCESS'],
@@ -3516,66 +2878,15 @@ class HelperFunctions
 	 */
 	public static function get_my_license_info($license_key)
 	{
-		//phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$info = self::http_get(KIRKI_CORE_PLUGIN_URL . '/?license_key=' . $license_key . '&host=' . rawurlencode(self::sanitize_text(isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : null)));
-		$info = json_decode($info, true);
+		$http_host = Sanitizer::apply_rule(filter_input(INPUT_SERVER, 'HTTP_HOST'), Sanitizer::TEXT);
+		$url = KIRKI_CORE_PLUGIN_URL . '/?license_key=' . $license_key . '&host=' . rawurlencode($http_host);
+		$response = Http::get($url);
+		$info = $response->successful() ? $response->json() : null;
 		if ($info && isset($info['success'])) {
 			return $info['data'];
 		} else {
 			return array('key' => $license_key);
 		}
-	}
-
-	/**
-	 * HTTP get
-	 *
-	 * Uses wp_safe_remote_get() so that the request is validated against
-	 * allowed_redirect_hosts at the transport layer, providing a second
-	 * defence in depth beyond the is_safe_url() check callers should
-	 * perform before calling this wrapper.
-	 *
-	 * @param string $url api endpoint url.
-	 * @return string|bool response.
-	 * 
-	 * @deprecated
-	 * @see \Kirki\Framework\Supports\Facades\Http::get()
-	 */
-	public static function http_get($url, $args = array())
-	{
-		try {
-			$response = wp_safe_remote_get($url, $args);
-
-			if ((!is_wp_error($response)) && (200 === wp_remote_retrieve_response_code($response))) {
-				$responseBody = $response['body'];
-
-				return $responseBody;
-			}
-
-			return false;
-		} catch (\Exception $ex) {
-			return false;
-		}
-	}
-
-	/**
-	 * HTTP post
-	 *
-	 * Uses wp_safe_remote_post() so that the request is validated against
-	 * allowed_redirect_hosts at the transport layer, providing a second
-	 * defence in depth beyond the is_safe_url() check callers should
-	 * perform before calling this wrapper.
-	 *
-	 * @param string $url api endpoint url.
-	 * @param array  $options options.
-	 * @return array|WP_Error response.
-	 * 
-	 * @deprecated
-	 * @see \Kirki\Framework\Supports\Facades\Http::post()
-	 */
-	public static function http_post($url, $options)
-	{
-		$res = wp_safe_remote_post($url, $options);
-		return $res;
 	}
 
 	/**
@@ -3685,114 +2996,6 @@ class HelperFunctions
 		return sanitize_text_field(wp_unslash($v));
 	}
 
-	/**
-	 * Get current WordPress session ID.
-	 * This method generates a unique session ID if none exists.
-	 *
-	 * @deprecated
-	 * @see \Kirki\App\Supports\Session::get_session_id()
-	 *
-	 * @return string Session ID.
-	 */
-	public static function get_session_id()
-	{
-
-		// First, check if a session ID is already stored in the static variable.
-		if (self::$global_session_id) {
-			return self::$global_session_id;
-		}
-
-		// Check if a session ID exists in a cookie.
-		if (isset($_COOKIE['kirki_session_id'])) {
-			self::$global_session_id = sanitize_text_field($_COOKIE['kirki_session_id']);
-			return self::$global_session_id;
-		}
-
-		// Generate a new session ID.
-		self::$global_session_id = wp_generate_uuid4();
-		// Set the session ID in a cookie.
-		setcookie('kirki_session_id', self::$global_session_id, time() + (DAY_IN_SECONDS * 7), COOKIEPATH, COOKIE_DOMAIN, is_ssl(), true);
-
-		return self::$global_session_id;
-	}
-
-	/**
-	 * Get session data by key using WordPress transients.
-	 *
-	 * @deprecated
-	 * @see \Kirki\App\Supports\Session::get()
-	 *
-	 * @param string $key The key of the session data to retrieve.
-	 * @return mixed|null The session data if found, null otherwise.
-	 */
-	public static function get_session_data($key)
-	{
-		// Get the current session ID.
-		$session_id = self::get_session_id();
-
-		// Retrieve the session data.
-		$session_data = get_transient('kirki_session_' . $session_id);
-
-		if (isset($session_data[$key])) {
-			return $session_data[$key];
-		}
-
-		return null;
-	}
-
-	/**
-	 * Add or update session data using WordPress transients.
-	 *
-	 * @deprecated
-	 * @see \Kirki\App\Supports\Session::put()
-	 *
-	 * @param string $key The key of the session data.
-	 * @param mixed $value The value of the session data.
-	 * @return void
-	 */
-	public static function set_session_data($key, $value)
-	{
-		// Get the current session ID.
-		$session_id = self::get_session_id();
-
-		// Retrieve existing session data.
-		$session_data = get_transient('kirki_session_' . $session_id) ?: array();
-
-		// Update the session data.
-		$session_data[$key] = $value;
-
-		// Save the updated session data with a 24-hour expiration time.
-		set_transient('kirki_session_' . $session_id, $session_data, DAY_IN_SECONDS);
-	}
-
-	/**
-	 * Delete session data by key using WordPress transients.
-	 *
-	 * @deprecated
-	 * @see \Kirki\App\Supports\Session::forget()
-	 *
-	 * @param string $key The key of the session data to delete.
-	 * @return void
-	 */
-	public static function delete_session_data($key)
-	{
-		// Get the current session ID.
-		$session_id = self::get_session_id();
-
-		// Retrieve existing session data.
-		$session_data = get_transient('kirki_session_' . $session_id);
-
-		if (isset($session_data[$key])) {
-			unset($session_data[$key]);
-
-			// Save the updated session data or delete the transient if empty.
-			if (!empty($session_data)) {
-				set_transient('kirki_session_' . $session_id, $session_data, DAY_IN_SECONDS);
-			} else {
-				delete_transient('kirki_session_' . $session_id);
-			}
-		}
-	}
 
 	/**
 	 * Escape a post meta value for safe output.
@@ -3838,7 +3041,7 @@ class HelperFunctions
 	public static function get_view_port_lists()
 	{
 		$s = '';
-		$list = UserData::get_view_port_list();
+		$list = GlobalData::get_view_port_list();
 		if ($list) {
 			$s .= "<script id='kirki-viewport-lists'>";
 			$s .= 'var ' . 'kirkiViewports = ' . wp_json_encode($list) . ';';
@@ -3855,7 +3058,7 @@ class HelperFunctions
 	public static function get_kirki_css_variables_data()
 	{
 		$s = '';
-		$variableData = UserData::get_kirki_variable_data();
+		$variableData = GlobalData::get_variable_data();
 		if ($variableData) {
 			$s .= "<script id='kirki-variable-lists'>";
 			$s .= 'var ' . 'kirkiCSSVariable = ' . wp_json_encode($variableData) . ';';
@@ -4051,10 +3254,10 @@ class HelperFunctions
 
 	public static function content_manager_link_filter($dynamic_content = array(), $href = "#")
 	{
-		$current_post = get_post(self::get_post_id_if_possible_from_url());
+		$current_post = get_post(PostUtil::get_post_id_from_url());
 
 		if ($current_post->post_type === KIRKI_CONTENT_MANAGER_PREFIX) {
-			$fields = ContentManagerHelper::get_post_type_custom_field_keys($current_post->post_parent);
+			$fields = ContentManagerSupport::get_custom_fields_keyed($current_post->post_parent);
 
 			if (isset($fields[$dynamic_content['value']]) && is_array($fields[$dynamic_content['value']])) {
 				if ('email' === $fields[$dynamic_content['value']]['type']) {
@@ -4074,75 +3277,6 @@ class HelperFunctions
 		return preg_match("/<" . $tag . "[^>]*>/i", $string) === 1;
 	}
 
-	/**
-	 * @deprecated
-	 * @see Kirki\App\Managers\GlobalDataManager::get_post_id()
-	 */
-	private static function get_global_data_post_id()
-	{
-		$post_id = get_option('KIRKI_GLOBAL_DATA_POST_TYPE_ID', get_option('DROIP_GLOBAL_DATA_POST_TYPE_ID', false));
-		if ($post_id) {
-			return $post_id;
-		} else {
-			//this block will run only once
-			$posts = get_posts(array(
-				'post_type' => KIRKI_GLOBAL_DATA_POST_TYPE_NAME,
-				'numberposts' => 1,
-			));
-			if ($posts) {
-				$post_id = $posts[0]->ID;
-			} else {
-				//create new post
-				$post = array(
-					'post_title' => KIRKI_GLOBAL_DATA_POST_TYPE_NAME,
-					'post_type' => KIRKI_GLOBAL_DATA_POST_TYPE_NAME,
-					'post_status' => 'draft'
-				);
-				$post_id = wp_insert_post($post);
-			}
-			update_option('KIRKI_GLOBAL_DATA_POST_TYPE_ID', $post_id, true);
-		}
-
-		return $post_id;
-	}
-
-	/**
-	 * Get global data using key
-	 * 
-	 * @deprecated
-	 * @see Kirki\App\Managers\GlobalDataManager::get()
-	 */
-	public static function get_global_data_using_key($key)
-	{
-		//first get post using KIRKI_GLOBAL_DATA_POST_TYPE_NAME post_type name. if not found then create new one.
-		$post_id = self::get_global_data_post_id();
-		if (metadata_exists('post', $post_id, $key)) {
-			return get_post_meta($post_id, $key, true);
-		}
-
-		// this block will run only once for a legacy option key.
-		$value = get_option($key, null);
-		if (null !== $value) {
-			update_post_meta($post_id, $key, $value);
-			delete_option($key);
-		}
-
-		return $value;
-	}
-
-	/**
-	 * Get global data using key
-	 * 
-	 * @deprecated
-	 * @see Kirki\App\Managers\GlobalDataManager::update()
-	 */
-	public static function update_global_data_using_key($key, $value)
-	{
-		$post_id = self::get_global_data_post_id();
-		update_post_meta($post_id, $key, $value);
-
-	}
-
 	public static function get_template_data_if_current_page_is_kirki_template()
 	{
 		$custom_data = get_query_var('kirki_custom_data');
@@ -4153,7 +3287,7 @@ class HelperFunctions
 			$load_for = HelperFunctions::sanitize_text(isset($_GET['load_for']) ? $_GET['load_for'] : '');
 
 			if ($action === KIRKI_EDITOR_ACTION && $load_for === 'kirki-iframe' && !str_contains($custom_data['kirki_template_content'], 'kirki-builder')) {
-				$template_edit_url = HelperFunctions::get_post_url_arr_from_post_id($custom_data['kirki_template_id'], ['editor_url' => true])['editor_url'];
+				$template_edit_url = PageUrl::create($custom_data['kirki_template_id'])->get_editor_url();
 				$builder_div = '<div id="' . 'kirki-builder' . '" template-error="' . $template_edit_url . '"></div>';
 			}
 
@@ -4175,7 +3309,7 @@ class HelperFunctions
 			$load_for = HelperFunctions::sanitize_text(isset($_GET['load_for']) ? $_GET['load_for'] : '');
 
 			if ($action === KIRKI_EDITOR_ACTION && $load_for === 'kirki-iframe' && !str_contains($custom_data['kirki_custom_post_content'], 'kirki-builder')) {
-				$template_edit_url = HelperFunctions::get_post_url_arr_from_post_id($custom_data['kirki_custom_post_id'], ['editor_url' => true])['editor_url'];
+				$template_edit_url = PageUrl::create($custom_data['kirki_custom_post_id'])->get_editor_url();
 				$builder_div = '<div id="' . 'kirki-builder' . '" template-error="' . $template_edit_url . '"></div>';
 			}
 
@@ -4185,32 +3319,6 @@ class HelperFunctions
 			);
 		}
 		return $data;
-	}
-
-	/**
-	 * Validate slug for a post.
-	 * 
-	 * @param int|null $post_id
-	 * @param string $post_type
-	 * @param string $post_name
-	 * @return bool
-	 * 
-	 * @deprecated Use Kirki\App\Supports\ContentManager::validate_slug() instead.
-	 * @see Kirki\App\Supports\ContentManager
-	 */
-	public static function validate_slug($post_id, $post_type, $post_name)
-	{
-		global $wpdb;
-		// Execute the query
-		$result = $wpdb->get_var($wpdb->prepare("SELECT ID FROM $wpdb->posts WHERE post_name = %s AND post_type = %s AND ID != %d", $post_name, $post_type, $post_id ? $post_id : 0));
-
-		// If a post with the same slug exists, return false
-		if ($result) {
-			return false;
-		}
-
-		// If no post with the same slug exists, return true
-		return true;
 	}
 
 	/**
@@ -4321,132 +3429,6 @@ class HelperFunctions
 		}
 		// If the type is not 'login' or 'signup', return false by default
 		return true;
-	}
-
-	/**
-	 * @deprecated
-	 * @see \Kirki\Framework\Supports\Facades\File::delete()
-	 */
-	public static function delete_directory($dirname)
-	{
-		global $wp_filesystem;
-		if (empty($wp_filesystem)) {
-			require_once ABSPATH . 'wp-admin/includes/file.php';
-			WP_Filesystem();
-		}
-
-		if ($wp_filesystem->exists($dirname)) {
-			return $wp_filesystem->delete($dirname, true);
-		}
-
-		return false;
-	}
-
-	/**
-	 * @deprecated
-	 * @see \Kirki\App\Supports\FileHandler::get_temp_folder_path()
-	 */
-	public static function get_temp_folder_path()
-	{
-		$upload_dir = wp_upload_dir();
-		$temp_folder = 'kirki_temp';
-		$temp_folder_path = $upload_dir['basedir'] . '/' . $temp_folder;
-
-		return $temp_folder_path;
-	}
-
-	/**
-	 * @deprecated
-	 * @see \Kirki\App\Managers\GlobalDataManager::get_initial_viewports()
-	 */
-	public static function get_initial_view_ports()
-	{
-		return json_decode('{
-   "active":"md",
-   "scale":1,
-   "zoom":1,
-   "width":1200,
-   "mdWidth":"",
-   "defaults":[
-      "md",
-      "tablet",
-      "mobile"
-   ],
-   "list":{
-      "md":{
-         "value":1200,
-         "scale":1,
-         "minWidth":1200,
-         "maxWidth":1200,
-         "title":"Desktop",
-         "icon":"desktop",
-         "activeIcon":"desktop-hover"
-      },
-      "tablet":{
-         "value":1199,
-         "scale":1,
-         "minWidth":1199,
-         "maxWidth":1199,
-         "title":"Tablet",
-         "icon":"tablet-default",
-         "activeIcon":"tablet-hover"
-      },
-      "mobile":{
-         "value":767,
-         "scale":1,
-         "minWidth":767,
-         "maxWidth":767,
-         "title":"Phone",
-         "icon":"phone-vr-default",
-         "activeIcon":"phone-vr-hover"
-      }
-   }
-}', true);
-	}
-
-	/**
-	 * @deprecated 
-	 * @see \Kirki\App\Supports\FileHandler::download_zip_from_remote()
-	 */
-	public static function download_zip_from_remote($remote_file, $new_name)
-	{
-		return FileHandler::download_zip_from_remote($remote_file, $new_name);
-		// $file_ext = explode('.', $remote_file); // ['file', 'ext']
-		// $file_ext = strtolower(end($file_ext)); // 'ext'
-		// $allowed = ['zip'];
-		// if (!in_array($file_ext, $allowed)) {
-		// 	return false;
-		// }
-
-		// try {
-		// 	// error_reporting(E_ALL);
-		// 	// ini_set('display_errors', 1);
-		// 	// Download the file from the remote server.
-		// 	// Create a stream context to disable SSL verification
-		// 	$options = [
-		// 		"http" => [
-		// 			"method" => "GET",
-		// 			"header" => "User-Agent: WordPress\r\n"
-		// 		],
-		// 		"ssl" => [
-		// 			"verify_peer" => false,      // Disable verification of the peer's certificate
-		// 			"verify_peer_name" => false // Disable verification of the peer's name
-		// 		]
-		// 	];
-		// 	$context = stream_context_create($options);
-		// 	$file_contents = file_get_contents($remote_file, false, $context);
-
-		// 	// Save the file locally.
-		// 	if ($file_contents !== false) {
-		// 		// Local path to save the downloaded file.
-		// 		$local_file = wp_upload_dir()['basedir'] . '/' . $new_name;
-		// 		file_put_contents($local_file, $file_contents);
-		// 		return $local_file;
-		// 	}
-		// } catch (\Throwable $th) {
-		// 	// throw $th;
-		// }
-		// return false;
 	}
 
 	public static function filterZipFile($zip, $zip_file_path)
@@ -4593,7 +3575,7 @@ class HelperFunctions
 	 * @param string $query_mode responsive query mode, media|container.
 	 * @return string|object custom section html or stymbol object.
 	 */
-	public static function get_page_custom_section($type, $html = true, $query_mode = 'media')
+	public static function get_page_custom_section($type, $html = true, $query_mode = 'media', $from_editor = false)
 	{
 		$query_mode = $query_mode === 'container' ? 'container' : 'media';
 		$show = apply_filters('kirki_show_custom_section_' . $type, true);
@@ -4619,7 +3601,7 @@ class HelperFunctions
 			$symbol_data = $symbol['symbolData'];
 			$set_as = isset($symbol['setAs']) ? $symbol['setAs'] : '';
 
-			$post_id = self::get_post_id_if_possible_from_url();
+			$post_id = PostUtil::get_post_id_from_url();
 			$template_data = self::get_template_data_if_current_page_is_kirki_template();
 			if ($template_data)
 				$post_id = $template_data['template_id'];
@@ -4645,9 +3627,11 @@ class HelperFunctions
 				'get_style' => true,
 				'get_variable' => false,
 				'should_take_app_script' => false,
-				'prefix' => 'kirki-s' . $symbol['id']
+				'prefix' => 'kirki-s' . $symbol['id'],
+				'get_initial_script' => ! $from_editor
 			);
 			if ($action === KIRKI_EDITOR_ACTION) {
+				$params['get_initial_script'] = true;
 				$extra_attr_for_hf_symbol = '';
 				if ($is_page_symbol_disabled)
 					$extra_attr_for_hf_symbol = ' style="display:none;"';
@@ -4672,67 +3656,6 @@ class HelperFunctions
 	{
 		$common_data = WpAdmin::get_common_data(true);
 		return $common_data['is_show_wp_theme_header_footer'];
-	}
-
-	/**
-	 * Check if a value is considered true or false.
-	 *
-	 * @param mixed $value The value to check.
-	 * @return bool Returns true if the value is considered "truthy", otherwise false.
-	 * 
-	 * @deprecated
-	 * @see function \Kirki\App\is_truthy()
-	 */
-	public static function isTruthy($value): bool
-	{
-		return filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? false;
-	}
-
-	/**
-	 * Get the upload directory path has upload or write permission.
-	 * 
-	 * @deprecated 
-	 * @see Kirki\Framework\Supports\Facades\File::is_writable()
-	 * @see function Kirki\App\get_upload_directory()
-	 */
-	public static function get_upload_dir_has_write_permission()
-	{
-		if (!function_exists('request_filesystem_credentials')) {
-			require_once ABSPATH . 'wp-admin/includes/file.php';
-		}
-
-		if (WP_Filesystem()) {
-			global $wp_filesystem;
-			$upload_dir = wp_upload_dir();
-			return $wp_filesystem->is_writable($upload_dir['basedir']);
-		}
-
-		return false;
-	}
-
-	/**
-	 * $name = [] or string
-	 * @deprecated 
-	 * @see Kirki\App\Supports\Template::add_prefix_to_class_name()
-	 */
-	public static function add_prefix_to_class_name($prefix, $name)
-	{
-		if (is_array($name)) {
-			foreach ($name as $key => $c) {
-				$c = strtolower($c);
-				if (in_array($c, KIRKI_PRESERVED_CLASS_LIST)) {
-					$name[$key] = $c;
-				} else {
-					$name[$key] = $prefix ? strtolower($prefix) . '-' . $c : $c;
-				}
-			}
-		} else {
-			$name = strtolower($name);
-			if (!in_array($name, KIRKI_PRESERVED_CLASS_LIST)) {
-				$name = $prefix ? strtolower($prefix) . '-' . $name : $name;
-			}
-		}
-		return $name;
 	}
 
 	public static function checkVisibilityConditions($element, $options)
@@ -4839,44 +3762,9 @@ class HelperFunctions
 		return $styles;
 	}
 
-	public static function handle_legacy_slider_class()
-	{
-		$data = Page::get_all_data_by_kirki_meta_key();
-
-		foreach ($data as $key => $value) {
-			$post_id = $value['post_id'];       // ID of the post
-			$meta_key = $value['meta_key'];     // Meta key name
-			$meta_value = $value['meta_value']; // Serialized meta value
-
-			$meta_value = unserialize($meta_value, ['allowed_classes' => false]); // Convert serialized data to array
-
-			// If the meta value has a 'blocks' key, handle it as a full page data
-			if (isset($meta_value['blocks'])) {
-				$blocks = $meta_value['blocks']; // Get the blocks array
-				$styles = self::get_page_styleblocks($post_id);
-				$updated_styles = self::update_slider_style_blocks($blocks, $styles); // Update block names
-
-				self::update_page_styleblocks($post_id, $updated_styles);
-			} else {
-				// If no 'blocks' key, treat entire value as blocks array
-				$blocks = $meta_value;
-				$post = get_post($post_id);
-
-
-				if (isset($post->post_type) && $post->post_type === 'kirki_symbol') {
-					$styles = $blocks['styleBlocks'];
-					$updated_styles = self::update_slider_style_blocks($blocks['data'], $styles);
-					$blocks['styleBlocks'] = $updated_styles;
-
-					update_post_meta($post_id, $meta_key, $blocks);
-				}
-			}
-		}
-	}
-
 	public static function handle_legacy_slider_default_class()
 	{
-		$styles = self::get_global_data_using_key(KIRKI_GLOBAL_STYLE_BLOCK_META_KEY);
+		$styles = GlobalData::get(GlobalDataKeys::STYLE_BLOCK_DEPRECATED);
 		if (!$styles) {
 			$styles = array();
 		}
@@ -4946,27 +3834,6 @@ class HelperFunctions
 		return $val;
 	}
 
-	/**
-	 * @deprecated
-	 * @see Kirki\App\Supports\Canvas::get_full_canvas_template_path()
-	 */
-	public static function get_kirki_full_canvas_template_path()
-	{
-		return self::normalize_kirki_full_canvas_template_path(KIRKI_FULL_CANVAS_TEMPLATE_PATH);
-	}
-
-	/**
-	 * @deprecated
-	 * @see Kirki\App\Supports\Canvas::normalize_full_canvas_template_path()
-	 */
-	public static function normalize_kirki_full_canvas_template_path($path)
-	{
-		// replace if has kirki-pro => kirki
-		if (strpos($path, 'kirki-pro') !== false) {
-			$path = str_replace('kirki-pro', 'kirki', $path);
-		}
-		return $path;
-	}
 	public static function normalize_variable_mode($mode)
 	{
 		if (!$mode) {

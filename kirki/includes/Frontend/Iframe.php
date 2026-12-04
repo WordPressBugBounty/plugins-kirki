@@ -11,9 +11,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-use Kirki\Frontend\Preview\Preview;
+use Kirki\App\Supports\Facades\Page as PageFacade;
+use Kirki\App\Utils\PostUtil;
 use Kirki\HelperFunctions;
-use Kirki\Staging;
 
 /**
  * Iframe class
@@ -30,7 +30,7 @@ class Iframe {
 		$this->render_editor();
 
 		if ( ! $staging_version ) {
-			$staging_version = Staging::get_most_recent_stage_version( HelperFunctions::get_post_id_if_possible_from_url(), false );
+			$staging_version = PageFacade::get_most_recent_stage_version(PostUtil::get_post_id_from_url(), false);
 		}
 		new TheFrontend( 'iframe', $staging_version );
 

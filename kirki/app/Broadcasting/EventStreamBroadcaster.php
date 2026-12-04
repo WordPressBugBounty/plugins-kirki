@@ -10,6 +10,7 @@ use Kirki\App\Models\Collaboration;
 use Kirki\App\Services\CollaborationService;
 use Kirki\Framework\Collections\Collection;
 
+use function Kirki\Framework\app;
 use function Kirki\Framework\user;
 
 /**
@@ -27,7 +28,7 @@ class EventStreamBroadcaster implements Broadcaster
      */
     public function broadcast(Collection $events, bool $cleanup = true)
     {
-        $connections = (new CollaborationService())->get_all_connected_rows($cleanup);
+        $connections = app(CollaborationService::class)->get_all_connected_rows($cleanup);
 
         if ($connections->count() <= 1) {
             return false;

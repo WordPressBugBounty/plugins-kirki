@@ -19,16 +19,24 @@ use Kirki\Framework\Database\Schema\SchemaManager;
 use Kirki\Framework\Discovery\ListenerDiscovery;
 use Kirki\Framework\Discovery\PolicyDiscovery;
 use Kirki\Framework\Contracts\SomoyInterface;
+use Kirki\Framework\Contracts\SessionHandler;
 use Kirki\Framework\Managers\CookieManager;
 use Kirki\Framework\Managers\EventManager;
 use Kirki\Framework\Managers\LogManager;
 use Kirki\Framework\Managers\PolicyManager;
+use Kirki\Framework\Managers\SessionManager;
+use Kirki\Framework\Session\Handlers\ArraySessionHandler;
+use Kirki\Framework\Session\Handlers\TransientSessionHandler;
 use Kirki\Framework\ServiceProvider;
+use InvalidArgumentException;
 use Kirki\Framework\Http\Response;
 use Kirki\Framework\Supports\MessagesBag;
 use Kirki\Framework\Supports\Somoy;
+use Kirki\Framework\View\SectionManager;
 use Kirki\Framework\View\TemplateEngine;
 use Kirki\Framework\View\ViewContext;
+use function Kirki\Framework\config;
+use function Kirki\Framework\throw_anyway;
 class CoreServiceProvider extends ServiceProvider
 {
     /**
@@ -48,6 +56,7 @@ class CoreServiceProvider extends ServiceProvider
         $this->app->singleton(Response::class);
         $this->app->singleton(TemplateEngine::class);
         $this->app->singleton(ViewContext::class);
+        $this->app->singleton(SectionManager::class);
         if (\class_exists(\Faker\Factory::class)) {
             $this->app->singleton(\Faker\Factory::class, function () {
                 return \Faker\Factory::create();
@@ -65,6 +74,7 @@ class CoreServiceProvider extends ServiceProvider
     {
         $this->app->make(PolicyDiscovery::class)->discover()->cache();
         $this->app->make(ListenerDiscovery::class)->discover()->cache();
+        $this->notice_session_durability();
     }
     /**
      * Register the messages.
@@ -94,10 +104,58 @@ class CoreServiceProvider extends ServiceProvider
         $this->app->singleton(EventManager::class);
         $this->app->singleton(PolicyManager::class);
         $this->app->singleton(CookieManager::class);
+        $this->register_session_services();
         $this->app->bind(SomoyInterface::class, function () {
             return new Somoy();
         });
         $this->app->singleton(CommandManager::class);
+    }
+    /**
+     * Register the session store and its storage driver.
+     *
+     * The driver named by configuration is bound with no silent substitution:
+     * an unknown driver name is an error rather than a fallback.
+     *
+     * @return void
+     *
+     * @since 1.0.0
+     */
+    protected function register_session_services()
+    {
+        $this->app->singleton(SessionHandler::class, function () {
+            $driver = config('session.driver', 'database');
+            if ($driver === 'database') {
+                return new TransientSessionHandler();
+            }
+            if ($driver === 'array') {
+                return new ArraySessionHandler();
+            }
+            throw_anyway(\sprintf('Unsupported session driver [%s]. Use "database" or "array".', (string) $driver), InvalidArgumentException::class);
+        });
+        $this->app->singleton(SessionManager::class, function () {
+            return new SessionManager($this->app->make(SessionHandler::class));
+        });
+    }
+    /**
+     * Warn when session durability depends on an external object cache.
+     *
+     * Transients are served from the object cache when one is installed, so a
+     * cache flush discards every live session.
+     *
+     * @return void
+     *
+     * @since 1.0.0
+     */
+    protected function notice_session_durability()
+    {
+        if (config('session.driver', 'database') !== 'database') {
+            return;
+        }
+        $handler = $this->app->make(SessionHandler::class);
+        if (!$handler instanceof TransientSessionHandler || !$handler->is_external_object_cache()) {
+            return;
+        }
+        $this->app->make(LogManager::class)->info('Sessions use the database driver while an external object cache is active, ' . 'so session durability depends on that cache. A cache flush discards live sessions.');
     }
     /**
      * Register the discoveries.

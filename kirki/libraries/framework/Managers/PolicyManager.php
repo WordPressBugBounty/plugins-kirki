@@ -18,6 +18,8 @@ use InvalidArgumentException;
 use function Kirki\Framework\app;
 use function Kirki\Framework\config_path;
 use function Kirki\Framework\message;
+use function Kirki\Framework\throw_if;
+use function Kirki\Framework\throw_unless;
 use function Kirki\Framework\user;
 class PolicyManager
 {
@@ -156,30 +158,20 @@ class PolicyManager
     public function authorize(string $ability, $model = null, ...$arguments)
     {
         $user = $this->get_current_user();
-        if (!$user->is_logged_in()) {
-            throw new AuthorizationException(message('auth.logged_in_required'));
-        }
+        throw_unless($user->is_logged_in(), message('auth.logged_in_required'), AuthorizationException::class);
         $policy = $this->resolve_policy($model);
-        if (!$policy) {
-            throw new AuthorizationException(message('auth.no_policy'));
-        }
+        throw_unless($policy, message('auth.no_policy'), AuthorizationException::class);
         if (\method_exists($policy, 'before')) {
             $before_result = $policy->before($user, $ability);
             if ($before_result === \true) {
                 return \true;
             }
-            if ($before_result === \false) {
-                throw new AuthorizationException(message('auth.unauthorized_action', $ability));
-            }
+            throw_if($before_result === \false, message('auth.unauthorized_action', $ability), AuthorizationException::class);
         }
-        if (!\method_exists($policy, $ability)) {
-            throw new AuthorizationException(message('auth.ability_not_defined', $ability));
-        }
+        throw_unless(\method_exists($policy, $ability), message('auth.ability_not_defined', $ability), AuthorizationException::class);
         $dependencies = $this->resolve_method_dependencies($policy, $ability, $this->build_arguments($arguments, $user, $model));
         $can_perform = $policy->{$ability}(...$dependencies);
-        if (!$can_perform) {
-            throw new AuthorizationException(message('auth.unauthorized_action', $ability));
-        }
+        throw_unless($can_perform, message('auth.unauthorized_action', $ability), AuthorizationException::class);
         return \true;
     }
     /**

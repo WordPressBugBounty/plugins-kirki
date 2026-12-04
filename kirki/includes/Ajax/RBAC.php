@@ -10,9 +10,12 @@ namespace Kirki\Ajax;
 if (!defined('ABSPATH')) {
 	exit; // Exit if accessed directly.
 }
+
+use Kirki\App\Supports\EditorPreview;
 use Kirki\App\Supports\Role;
 use Kirki\HelperFunctions;
 
+use function Kirki\Framework\user;
 
 /**
  * Role manager API Class
@@ -30,7 +33,7 @@ class RBAC
 		$roles = static::get_all_roles();
 		$user_count = static::get_user_count_based_on_role($roles);
 		$user_dps = static::get_user_dp($roles);
-		$access_levels = static::get_access_level($roles);
+		$access_levels = Role::get_access_levels_by_roles($roles);
 
 		wp_send_json(
 			array(
@@ -77,7 +80,7 @@ class RBAC
 	 */
 	public static function get_editor_access_level()
 	{
-		if (HelperFunctions::is_api_call_from_editor_preview() && HelperFunctions::is_api_header_post_editor_preview_token_valid()) {
+		if (EditorPreview::has_valid_token()) {
 			wp_send_json(
 				array(
 					'access'  => KIRKI_ACCESS_LEVELS['FULL_ACCESS'],
@@ -97,7 +100,7 @@ class RBAC
 
 		if ($curr_user = wp_get_current_user()) {
 			foreach ($levels as $level) {
-				if (HelperFunctions::has_access($level)) {
+				if (user()->has_access($level)) {
 					$access = $level;
 					break;
 				}
@@ -188,25 +191,5 @@ class RBAC
 		}
 
 		return $roles;
-	}
-
-	/**
-	 * Get access level
-	 *
-	 * @param array $roles wp roles.
-	 * @return array
-	 * 
-	 * @deprecated
-	 * @see \Kirki\App\Supports\Role::get_access_levels_by_roles()
-	 */
-	public static function get_access_level($roles)
-	{
-		$role_ids = array();
-
-		foreach ($roles as $role) {
-			$role_ids[] = $role['id'];
-		}
-
-		return Role::get_access_levels_by_roles($role_ids);
 	}
 }

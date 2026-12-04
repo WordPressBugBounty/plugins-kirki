@@ -9,6 +9,7 @@ use Kirki\App\Constants\PageMetaKeys;
 use Kirki\App\Models\PostMeta;
 use Kirki\App\Supports\Template;
 
+use function Kirki\Framework\app;
 use function Kirki\Framework\with_prefix;
 
 /**
@@ -51,7 +52,7 @@ class ContentManagerTemplateService
 			throw new Exception(esc_html__('Invalid Content Manager page kind.', 'kirki'));
 		}
 
-		$collection = (new CollectionService())->get_single($collection_id);
+		$collection = app(CollectionService::class)->get_single($collection_id);
 		if (empty($collection)) {
 			throw new Exception(esc_html__('Content Manager collection not found.', 'kirki'));
 		}
@@ -69,7 +70,7 @@ class ContentManagerTemplateService
 
 			PostMeta::update_meta_value($collection_id, with_prefix('cm_fields'), $fields);
 			PostMeta::update_meta_value($collection_id, with_prefix('cm_preset_type'), $preset_type);
-			$collection = (new CollectionService())->get_single($collection_id);
+			$collection = app(CollectionService::class)->get_single($collection_id);
 		}
 
 		$template = $this->load_template($page_kind, $preset_type);

@@ -15,8 +15,8 @@ use Kirki\Framework\Contracts\CastAttribute;
 use Kirki\Framework\Contracts\Request;
 use Kirki\Framework\Contracts\Support\Arrayable;
 use Kirki\Framework\Exceptions\ValidationException;
-use Exception;
 use JsonSerializable;
+use function Kirki\Framework\throw_anyway;
 class DTO implements JsonSerializable, Arrayable
 {
     /**
@@ -312,7 +312,7 @@ class DTO implements JsonSerializable, Arrayable
             } elseif (\is_callable($cast)) {
                 return $cast();
             }
-            throw new Exception('Cast must be an instance of ' . CastAttribute::class . ' or a callable');
+            throw_anyway('Cast must be an instance of ' . CastAttribute::class . ' or a callable');
         }
         $segment = \array_shift($key_segments);
         if ($segment === '*') {

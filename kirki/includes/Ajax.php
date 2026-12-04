@@ -12,15 +12,12 @@ if (!defined('ABSPATH')) {
 	exit; // Exit if accessed directly.
 }
 
-use Kirki\Ajax\Apps;
 use Kirki\Ajax\Collaboration\Collaboration;
 use Kirki\Ajax\DynamicContent;
 use Kirki\Ajax\Media;
 use Kirki\Ajax\Page;
 use Kirki\Ajax\PageSettings;
 use Kirki\Ajax\Symbol;
-use Kirki\Ajax\UserData;
-use Kirki\Ajax\Walkthrough;
 use Kirki\Ajax\WordpressData;
 use Kirki\Ajax\Collection;
 use Kirki\Ajax\ExportImport;
@@ -32,6 +29,8 @@ use Kirki\Ajax\Taxonomy;
 use Kirki\Ajax\Users;
 use Kirki\Ajax\TemplateExportImport;
 use Kirki\App\Supports\EditorPreview;
+
+use function Kirki\Framework\user;
 
 /**
  * Kirki Ajax handler
@@ -75,26 +74,6 @@ class Ajax
 	 *
 	 * @return void
 	 */
-	// public function kirki_post_apis_nopriv()
-	// {      //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-	// 	$endpoint = HelperFunctions::sanitize_text(isset($_POST['endpoint']) ? $_POST['endpoint'] : null);
-	// 	if (!HelperFunctions::is_api_header_post_editor_preview_token_valid()) {
-	// 		wp_send_json_error('Not authorized');
-	// 	}
-	// 	/**
-	// 	 * Single SYMBOL API
-	// 	 */
-	// 	if ($endpoint === 'get-single-symbol') {
-	// 		Symbol::fetch_symbol();
-	// 		die();
-	// 	}
-	// }
-
-	/**
-	 * Initialize post api
-	 *
-	 * @return void
-	 */
 	public function kirki_post_apis()
 	{
 		HelperFunctions::verify_nonce('wp_rest');
@@ -118,7 +97,7 @@ class Ajax
 		 * return nothing. Read-only and explicitly enumerated: no write
 		 * endpoint is reachable here.
 		 */
-		if (!HelperFunctions::user_has_post_edit_access() && EditorPreview::has_valid_token()) {
+		if (!user()->has_edit_access() && EditorPreview::has_valid_token()) {
 			// get-single-symbol is DELIBERATELY excluded: Symbol::get_single_symbol()
 			// ingests attacker-supplied `contentElement` graph nodes, which feed the
 			// PHP object-injection chain fixed in the 6.2.x CVE. It must remain
@@ -135,138 +114,11 @@ class Ajax
 			wp_send_json_error('Not authorized');
 		}
 
-		if (HelperFunctions::user_has_post_edit_access()) {
-			/** 
-			 * @deprecated 
-			 * @see POST /pages/{page_id}/{page_content_type}
-			 */
-			// if ( 'save-page-data' === $endpoint ) {
-			// 	Page::save_page_data();
-			// }
-
-			/** 
-			 * @deprecated 
-			 * @see POST /pages
-			 */
-			// if ( $endpoint === 'add-new-page' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Page::add_new_page();
-			// }
-
-			/** 
-			 * @deprecated 
-			 * @see PUT /pages/{page_id}
-			 * @see PUT /popups/{popup_id}
-			 */
-			// if ( $endpoint === 'update-page-data' ) {
-			// 	Page::update_page_data();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see POST /toggle-disabled-page-symbols
-			 */
-			// if ( $endpoint === 'toggle-disabled-page-symbols' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Page::toggle_disabled_page_symbols();
-			// }
-
-			// if ( $endpoint === 'remove-unused-style-block-from-db' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Page::remove_unused_style_block_from_db();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see POST /pages/{page_id}/duplicate
-			 */
-			// if ( $endpoint === 'duplicate-page' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Page::duplicate_page();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see DELETE /pages/{page_id}
-			 */
-			// if ( $endpoint === 'delete-page' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Page::delete_page();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see POST /back-to-kirki-editor
-			 */
-			// if ( $endpoint === 'back-to-kirki-editor' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Page::back_to_kirki_editor();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see POST /back-to-wordpress-editor
-			 */
-			// if ( $endpoint === 'back-to-wordpress-editor' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Page::back_to_wordpress_editor();
-			// }
-
-			/**
-			 * PAGE SETTINGS
-			 * 
-			 * @deprecated
-			 * @see PUT /pages/{page_id}/settings
-			 */
-			// if ( 'save-page-settings-data' === $endpoint && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	PageSettings::save_page_setting_data();
-			// }
-
-			/**
-			 * PAGE SETTINGS
-			 * @deprecated
-			 * @see PUT /custom-code-data
-			 */
-			// if ( 'save-custom-code-data' === $endpoint && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	PageSettings::save_custom_code();
-			// }
+		if (user()->has_edit_access()) {
 
 			/**
 			 * USER APIS
 			 */
-
-			/**
-			 * @deprecated
-			 * @see PUT /global-ui-controller
-			 */
-			// if ( $endpoint === 'save-user-controller' ) {
-			// 	UserData::save_user_controller();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see PUT /global-ui-saved-data
-			 */
-			// if ( $endpoint === 'save-user-saved-data' ) {
-			// 	UserData::save_user_saved_data();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see PUT /global-custom-fonts
-			 */
-			// if ( $endpoint === 'save-user-custom-fonts-data' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	UserData::save_user_custom_fonts_data();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see POST /download-google-font-offline
-			 */
-			// if ( $endpoint === 'download-google-font-offline' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	UserData::make_google_font_offline();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see DELETE /remove-google-font-offline
-			 */
-			// if ( $endpoint === 'remove-google-font-offline' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	UserData::remove_google_font_offline();
-			// }
 
 			/**
 			 * SYMBOL SAVE API
@@ -300,68 +152,9 @@ class Ajax
 				Media::upload_fonts();
 			}
 
-			/**
-			 * @deprecated
-			 * @see DELETE /remove-custom-font-permanently
-			 */
-			// if ( $endpoint === 'remove-custom-font-folder-from-server' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Media::remove_custom_font_folder_from_server();
-			// }
-
 			if ($endpoint === 'upload-base64-img') {
 				Media::upload_base64_img();
 			}
-
-			/**
-			 * WALKTHROUGH
-			 * @deprecated
-			 * @see PUT /walkthrough-shown-state
-			 */
-			if ('set-walkthrough-shown-state' === $endpoint) {
-				Walkthrough::set_walkthrough_state();
-			}
-
-			/**
-			 * Collaboration data save
-			 * @deprecated
-			 * @see POST /collaboration-actions
-			 */
-			if ('save-collaboration-actions' === $endpoint) {
-				Collaboration::save_actions();
-			}
-
-			/**
-			 * Collaboration data save
-			 * @deprecated
-			 * @see POST /install-app
-			 */
-			// if ( 'install-app' === $endpoint && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Apps::install_app();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see PUT /app-settings
-			 */
-			// if ( 'save-app-settings-using-slug' === $endpoint && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Apps::save_app_settings_using_slug();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see DELETE /remove-app
-			 */
-			// if ( 'delete-app-using-slug' === $endpoint && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Apps::delete_app_using_slug();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see PUT /update-app
-			 */
-			// if ( 'update-app' === $endpoint && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Apps::update_app();
-			// }
 
 			/**
 			 * Export page data
@@ -392,38 +185,6 @@ class Ajax
 			if ($endpoint === 'check-existing-template-data' && HelperFunctions::user_has_builder_access()) {
 				TemplateExportImport::check_existing_template_data();
 			}
-
-			/**
-			 * @deprecated
-			 * @see PUT /pages/{page_id}/rename-staging-version
-			 */
-			// if ( $endpoint === 'rename-staging-version' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Staging::rename_stage_version();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see DELETE /pages/{page_id}/remove-staging-version
-			 */
-			// if ( $endpoint === 'delete-staging-version' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Staging::delete_stage_version();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see POST /pages/{page_id}/publish-staging-version
-			 */
-			// if ( $endpoint === 'publish-staging-version' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Staging::publish_stage_version();
-			// }
-
-			/**
-			 * @deprecated
-			 * @see POST /pages/{page_id}/restore-staging-version
-			 */
-			// if ( $endpoint === 'restore-staging-version' && HelperFunctions::has_access( KIRKI_ACCESS_LEVELS['FULL_ACCESS'] ) ) {
-			// 	Staging::restore_stage_version();
-			// }
 
 			if ($endpoint === 'get-dynamic-content-batch') {
 				DynamicContent::get_dynamic_element_data_batch();
@@ -457,136 +218,14 @@ class Ajax
 		//phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$endpoint = HelperFunctions::sanitize_text(isset($_GET['endpoint']) ? $_GET['endpoint'] : null);
 
-		/**
-		 * PAGE APIS
-		 * @deprecated
-		 * @see GET /pages/{page_id}
-		 */
-		// if ($endpoint === 'get-page-data') {
-		// 	Page::get_page_blocks_and_styles();
-		// }
 
-		/**
-		 * @deprecated
-		 * @see GET /wp-posts/{post_id}
-		 */
-		// if ($endpoint === 'get-wp-single-post') {
-		// 	if (!HelperFunctions::user_has_builder_access()) {
-		// 		wp_send_json_error('Not authorized', 401);
-		// 	}
-		// 	$post_id = (int) HelperFunctions::sanitize_text(isset($_GET['post_id']) ? $_GET['post_id'] : null);
-		// 	$post = get_post($post_id);
-
-		// 	if (!$post) {
-		// 		wp_send_json_error('Post not found');
-		// 	}
-
-		// 	wp_send_json_success($post);
-		// }
-
-		/**
-		 * @deprecated
-		 * @see GET /pages
-		 */
-		if ($endpoint === 'get-pages-list') {
-			Page::fetch_list_api();
-		}
-
-		/**
-		 * @deprecated
-		 * @see GET /page-panel-pages
-		 */
-		if ($endpoint === 'get-pages-for-pages-panel') {
-			Page::get_pages_for_pages_panel();
-		}
-		/**
-		 * @deprecated
-		 * @see GET /data-list-for-template-edit-search-flyout
-		 */
-		// if ($endpoint === 'get-data-list-for-template-edit-search-flyout') {
-		// 	Page::get_data_list_for_template_edit_search_flyout();
-		// }
 		if ($endpoint === 'get-posts-list') {
 			Page::fetch_post_list_data_post_type_wise();
 		}
 
-		/**
-		 * @deprecated
-		 * @see GET /current-page/{page_id}
-		 */
-		// if ($endpoint === 'get-current-page-data') {
-		// 	Page::get_current_page_data();
-		// }
 		if ($endpoint === 'get-unused-class-info-from-db') {
 			Page::get_unused_class_info_from_db();
 		}
-		/**
-		 * @deprecated
-		 * @see GET /validate-wp-post-slug
-		 */
-		// if ($endpoint === 'validate-wp-post-slug') {
-		// 	Page::validate_wp_post_slug();
-		// }
-
-		/**
-		 * USER DATA APIS
-		 * @deprecated
-		 * @see GET /global-ui-controller
-		 */
-		// if ( $endpoint === 'get-user-controller' ) {
-		// 	UserData::get_user_controller();
-		// }
-
-		/**
-		 * @deprecated
-		 * @see GET /is-user-logged-in
-		 */
-		// if ( $endpoint === 'is-user-logged-in' ) {
-		// 	UserData::check_user_login();
-		// }
-
-		/**
-		 * USER DATA APIS
-		 * @deprecated
-		 * @see GET /global-ui-saved-data
-		 */
-		// if ( $endpoint === 'get-user-saved-data' ) {
-		// 	UserData::get_user_saved_data();
-		// }
-
-		/**
-		 * USER DATA APIS
-		 * @deprecated
-		 * @see GET /app-list
-		 */
-		// if ( $endpoint === 'get-app-list' ) {
-		// 	Apps::get_app_list();
-		// }
-		/**
-		 * USER DATA APIS
-		 * @deprecated
-		 * @see GET /installed-app-list
-		 */
-		// if ( $endpoint === 'get-installed-app-list' ) {
-		// 	Apps::get_installed_apps_list();
-		// }
-
-		/**
-		 * USER DATA APIS
-		 * @deprecated
-		 * @see GET /app-settings
-		 */
-		// if ( $endpoint === 'get-app-settings-using-slug' ) {
-		// 	Apps::get_app_settings_using_slug();
-		// }
-
-		/**
-		 * @deprecated
-		 * @see GET /global-custom-fonts
-		 */
-		// if ( $endpoint === 'get-user-custom-fonts-data' ) {
-		// 	UserData::get_user_custom_fonts_data();
-		// }
 
 		/**
 		 * GET SYMBOL LIST API
@@ -596,9 +235,10 @@ class Ajax
 		}
 
 		if ($endpoint === 'get-page-custom-section') {
+			$from_editor = HelperFunctions::sanitize_text(isset($_GET['from_editor']) ? $_GET['from_editor'] : 'false') === 'true';
 			$type = HelperFunctions::sanitize_text(isset($_GET['type']) ? $_GET['type'] : '');
 			$query_mode = HelperFunctions::sanitize_text(isset($_GET['query_mode']) ? $_GET['query_mode'] : 'media');
-			wp_send_json(HelperFunctions::get_page_custom_section($type, true, $query_mode));
+			wp_send_json(HelperFunctions::get_page_custom_section($type, true, $query_mode, $from_editor));
 		}
 
 		/**
@@ -682,15 +322,6 @@ class Ajax
 		if ($endpoint === 'get-custom-code') {
 			PageSettings::get_custom_code();
 		}
-
-		/**
-		 * WALKTHROUGH
-		 * @deprecated
-		 * @see GET /walkthrough-shown-state
-		 */
-		// if ('get-walkthrough-shown-state' === $endpoint) {
-		// 	Walkthrough::get_walkthrough_state();
-		// }
 
 		/**
 		 * COLLECTION
@@ -795,17 +426,6 @@ class Ajax
 			$res = Collaboration::get_connected_collaboration_users_list($post_id);
 			wp_send_json($res);
 		}
-
-		/**
-		 * Staging GET APIs
-		 * @deprecated
-		 * @see GET /pages/{pageId}/staged-versions
-		 */
-
-		// if ('get-all-staged-versions' === $endpoint) {
-		// 	$post_id = (int) HelperFunctions::sanitize_text(isset($_GET['post_id']) ? $_GET['post_id'] : null);
-		// 	Staging::get_all_staged_versions($post_id, false, true);
-		// }
 	}
 
 	/**
@@ -815,11 +435,11 @@ class Ajax
 	 */
 	private function user_can_access_get_apis()
 	{
-		if (HelperFunctions::is_api_call_from_editor_preview() && HelperFunctions::is_api_header_post_editor_preview_token_valid()) {
+		if (EditorPreview::has_valid_token()) {
 			return true;
 		}
 
-		return is_user_logged_in() && HelperFunctions::has_access(
+		return user()->has_access(
 			array(
 				KIRKI_ACCESS_LEVELS['FULL_ACCESS'],
 				KIRKI_ACCESS_LEVELS['EDITOR_ACCESS'],
@@ -938,10 +558,6 @@ class Ajax
 
 		if ($endpoint === 'get-form-data') {
 			Form::get_form_data();
-		}
-
-		if ($endpoint === 'get-wp-admin-page-data') {
-			Page::get_pages_for_pages_panel();
 		}
 
 		if ($endpoint === 'get-members-based-on-role') {

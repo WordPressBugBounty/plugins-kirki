@@ -14,6 +14,7 @@ use WP_Error;
 use WP_REST_Controller;
 use Kirki\HelperFunctions;
 
+use function Kirki\Framework\user;
 
 /**
  * FrontendRESTController class
@@ -61,7 +62,7 @@ abstract class FrontendRESTController extends WP_REST_Controller {
 				$target_user_id = absint( $context['id'] ?? 0 );
 				// Allowed: own record, list_users, or a public author (has published posts, so their
 				// author archive page already renders the same published template for anyone).
-				if ( $target_user_id !== get_current_user_id() && !HelperFunctions::user_has_post_edit_access()) {
+				if ( $target_user_id !== get_current_user_id() && !user()->has_edit_access()) {
 					return new WP_Error(
 						'rest_forbidden',
 						'You do not have permission to read this user.',

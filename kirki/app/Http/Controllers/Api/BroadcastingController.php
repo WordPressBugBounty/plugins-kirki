@@ -8,6 +8,7 @@ use Kirki\App\Broadcasting\BroadcastManager;
 use Kirki\App\Broadcasting\PusherBroadcaster;
 use Kirki\Framework\Http\Request;
 
+use function Kirki\Framework\app;
 use function Kirki\Framework\response;
 use function Kirki\Framework\user;
 
@@ -18,7 +19,7 @@ class BroadcastingController
      */
     public function authenticate(Request $request)
     {
-        $broadcaster = (new BroadcastManager())->driver();
+        $broadcaster = app(BroadcastManager::class)->driver();
 
         if (!$broadcaster instanceof PusherBroadcaster) {
             return response()->json(['message' => 'Websocket broadcasting is disabled.'], 400);

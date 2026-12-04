@@ -7,7 +7,7 @@
  * Plugin Name: Kirki
  * Plugin URI: https://kirki.com
  * Description: Kirki is an all-in-one no-code builder that empowers users to build professional-grade WordPress sites without writing any code. It’s a promising glimpse into the future of website development.
- * Version: 6.4.4
+ * Version: 6.4.5
  * Author: Kirki
  * Author URI: https://kirki.com
  * License: GPLv2 or later
@@ -18,7 +18,6 @@
  * Requires PHP: 7.4
  */
 
-use Kirki\HelperFunctions;
 
 if (!defined('ABSPATH')) {
 	exit; // Exit if accessed directly.
@@ -26,7 +25,7 @@ if (!defined('ABSPATH')) {
 
 // Define KIRKI_VERSION early to prevent bundled Kirki versions from loading.
 if ( ! defined( 'KIRKI_VERSION' ) ) {
-	define( 'KIRKI_VERSION', '6.4.4' );
+	define( 'KIRKI_VERSION', '6.4.5' );
 }
 
 require_once plugin_dir_path( __FILE__ ) . 'config.php';
@@ -70,7 +69,7 @@ if ( !class_exists('KirkiMain') && !class_exists('Droip') ) {
 	}
 }
 
-add_action('init', 'kirki_boot_application', 0);
+add_action('plugins_loaded', 'kirki_boot_application', 0);
 
 function kirki_boot_application()
 {

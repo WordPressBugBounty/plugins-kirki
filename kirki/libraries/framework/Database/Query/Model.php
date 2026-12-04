@@ -24,7 +24,6 @@ use Kirki\Framework\Supports\Arr;
 use Kirki\Framework\Supports\Traits\Macroable;
 use Kirki\Framework\Database\Concerns\GuardAttributes;
 use Kirki\Framework\Supports\Facades\Date;
-use Exception;
 use Kirki\Framework\Database\Concerns\HasTimestamps;
 use Kirki\Framework\Database\Connection\Connection;
 use Kirki\Framework\Exceptions\MassAssignmentException;
@@ -32,6 +31,8 @@ use JsonSerializable;
 use ReflectionClass;
 use function Kirki\Framework\app;
 use function Kirki\Framework\Polyfill\str_contains;
+use function Kirki\Framework\throw_anyway;
+use function Kirki\Framework\throw_if;
 abstract class Model implements Arrayable, Jsonable, ArrayAccess, JsonSerializable
 {
     use Macroable;
@@ -666,9 +667,7 @@ abstract class Model implements Arrayable, Jsonable, ArrayAccess, JsonSerializab
     public function delete()
     {
         $this->merge_attributes_from_cached_class_casts();
-        if (\is_null($this->get_primary_key())) {
-            throw new Exception('No primary key defined on model.');
-        }
+        throw_if(\is_null($this->get_primary_key()), 'No primary key defined on model.');
         if (!$this->exists) {
             return \false;
         }
@@ -743,7 +742,7 @@ abstract class Model implements Arrayable, Jsonable, ArrayAccess, JsonSerializab
                 if (isset(static::$discarded_attribute_callback)) {
                     \call_user_func(static::$discarded_attribute_callback, $this, [$key]);
                 } else {
-                    throw new MassAssignmentException(\sprintf('Add [%s] to fillable array to allow mass assignment on [%s].', $key, \get_class($this)));
+                    throw_anyway(\sprintf('Add [%s] to fillable array to allow mass assignment on [%s].', $key, \get_class($this)), MassAssignmentException::class);
                 }
             }
         }
@@ -752,7 +751,7 @@ abstract class Model implements Arrayable, Jsonable, ArrayAccess, JsonSerializab
             if (isset(static::$discarded_attribute_callback)) {
                 \call_user_func(static::$discarded_attribute_callback, $this, $keys);
             } else {
-                throw new MassAssignmentException(\sprintf('Add [%s] to fillable array to allow mass assignment on [%s].', \implode(', ', $keys), \get_class($this)));
+                throw_anyway(\sprintf('Add [%s] to fillable array to allow mass assignment on [%s].', \implode(', ', $keys), \get_class($this)), MassAssignmentException::class);
             }
         }
         return $this;

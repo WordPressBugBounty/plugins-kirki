@@ -9,8 +9,7 @@ use Kirki\Framework\Database\Query\Model;
  *
  * Stores the relationship between a content manager item (`post_id`),
  * the field it belongs to (`field_meta_key`) and the referenced post
- * (`ref_post_id`). Replaces the raw `$wpdb` access used by the legacy
- * ContentManagerHelper.
+ * (`ref_post_id`).
  *
  * @see database/migrations/CreateCmReferenceTable.php
  */

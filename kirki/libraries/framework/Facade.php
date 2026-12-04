@@ -13,6 +13,7 @@ namespace Kirki\Framework;
 \defined('ABSPATH') || exit;
 use RuntimeException;
 use function Kirki\Framework\app;
+use function Kirki\Framework\throw_if;
 abstract class Facade
 {
     /**
@@ -86,9 +87,7 @@ abstract class Facade
     public static function __callStatic($method, $arguments)
     {
         $instance = static::resolved_facade_instance(static::get_accessor());
-        if (!$instance) {
-            throw new RuntimeException('A facade has not been set.');
-        }
+        throw_if(!$instance, 'A facade has not been set.', RuntimeException::class);
         return $instance->{$method}(...$arguments);
     }
 }

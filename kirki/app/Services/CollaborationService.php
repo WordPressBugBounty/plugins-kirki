@@ -12,6 +12,8 @@ use Kirki\App\Models\CollaborationConnected;
 use Kirki\Framework\Collections\Collection;
 
 use Kirki\Framework\Constants\DateTimeFormats;
+
+use function Kirki\Framework\app;
 use function Kirki\Framework\collection;
 
 class CollaborationService
@@ -43,7 +45,7 @@ class CollaborationService
 			return false;
 		}
 
-		return (new BroadcastManager())->driver()->broadcast($collection, $cleanup);
+		return app(BroadcastManager::class)->driver()->broadcast($collection, $cleanup);
 	}
 
 	/**

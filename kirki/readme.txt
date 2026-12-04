@@ -3,7 +3,7 @@ Contributors: themeum
 Tags: page builder, website builder, drag and drop, form builder, freeform canvas
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 6.4.4
+Stable tag: 6.4.5
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -190,6 +190,21 @@ Nothing. All existing Customizer controls are fully preserved. Your current setu
 ---
 
 == Changelog ==
+
+= 6.4.5 =
+* Update: Removed deprecated code and unnecessary dependencies.
+* Update: Improved vector positioning and sizing functionality.
+* Update: Improved handling of rotated vectors to prevent unexpected enlargement while dragging.
+* Update: Enhanced viewport edge tracking when element visibility changes.
+* Update: Improved scroll animation triggering based on viewport boundaries.
+* Update: Enhanced dynamic submenu positioning.
+* Update: Disabled interaction initialization scripts for global headers and footers in the editor.
+* Fix: Fixed backslash-related issues during template export and import.
+* Fix: Fixed layer tree behavior in popup and component editing modes.
+* Fix: Fixed nested CSS variable fallback handling in HTML imports.
+* Fix: Fixed visibility issues with navigation items, ensuring they display and hide correctly.
+* Fix: Addressed known security vulnerabilities.
+
 
 = 6.4.4 =
 * New: Added multi-select drag-and-drop functionality for easier element management.

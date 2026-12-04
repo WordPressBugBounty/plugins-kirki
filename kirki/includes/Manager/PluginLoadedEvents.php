@@ -34,7 +34,7 @@ class PluginLoadedEvents {
 	 * @return void
 	 */
 	public function __construct() {
-		 add_action( 'plugins_loaded', array( $this, 'init_plugin' ) );
+		add_action( 'plugins_loaded', array( $this, 'init_plugin' ) );
 		add_action( 'plugins_loaded', array( $this, 'do_migration_related_task' ) );
 
 		add_filter( 'cron_schedules', array( $this, 'register_stage_migration_schedule' ) );

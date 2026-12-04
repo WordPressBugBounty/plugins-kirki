@@ -18,16 +18,18 @@ use Exception;
 use Kirki\Framework\Collections\Collection;
 use Kirki\Framework\Contracts\Middleware;
 use Kirki\Framework\Exceptions\AuthorizationException;
+use Kirki\Framework\Exceptions\HttpException;
+use Kirki\Framework\Exceptions\InvalidMiddlewareException;
 use Kirki\Framework\Exceptions\InvalidRoutActionException;
 use Kirki\Framework\Exceptions\ModelNotFoundException;
 use Kirki\Framework\Http\Request;
+use Kirki\Framework\Http\Superglobals;
 use Kirki\Framework\Routing\CurrentRoute;
 use Kirki\Framework\Routing\RouteParser;
 use Kirki\Framework\Routing\SiteRouter;
 use Kirki\Framework\View\View;
 use Kirki\Framework\Wordpress\Constants\HookNames;
 use InvalidArgumentException;
-use ReflectionClass;
 use ReflectionFunction;
 use ReflectionMethod;
 use ReflectionNamedType;
@@ -36,6 +38,8 @@ use WP_REST_Request;
 use function Kirki\Framework\app;
 use function Kirki\Framework\Polyfill\array_first;
 use function Kirki\Framework\Polyfill\array_last;
+use function Kirki\Framework\throw_if;
+use function Kirki\Framework\throw_unless;
 class Route
 {
     /**
@@ -119,6 +123,14 @@ class Route
      */
     protected static $group_stack = [];
     /**
+     * Middleware classes registered under a short alias, keyed by alias.
+     *
+     * @var array
+     *
+     * @since 1.0.0
+     */
+    protected static $middleware_aliases = [];
+    /**
      * Shared SiteRouter instance for URL generation and flush.
      *
      * @var SiteRouter|null
@@ -191,14 +203,6 @@ class Route
      */
     protected $param_types = [];
     /**
-     * Array of class instances.
-     *
-     * @var array
-     *
-     * @since 1.0.0
-     */
-    protected static $instances = [];
-    /**
      * The resolved request.
      *
      * @var Request|null
@@ -206,6 +210,27 @@ class Route
      * @since 1.0.0
      */
     protected $resolved_request;
+    /**
+     * The REST request the cached permission verdict below belongs to.
+     *
+     * WordPress core re-invokes a matched route's permission_callback a second time for the same
+     * request object when it builds the Allow response header (rest_send_allow_header(), hooked on
+     * rest_post_dispatch), independently of whether the request succeeded. Middleware with a side
+     * effect, such as the rate limiter, would otherwise be charged twice for one client request.
+     *
+     * @var WP_REST_Request|null
+     *
+     * @since 1.0.0
+     */
+    protected $permission_checked_request;
+    /**
+     * The permission verdict cached for permission_checked_request above.
+     *
+     * @var bool|WP_Error|null
+     *
+     * @since 1.0.0
+     */
+    protected $permission_result;
     /**
      * Whether routes are being registered inside Route::site().
      *
@@ -540,6 +565,28 @@ class Route
         }
         $this->middlewares[] = $middleware;
         return $this;
+    }
+    /**
+     * Rate limit the current route.
+     *
+     * Sugar over the throttle middleware, so that a limit can be declared without writing the
+     * string form. The decay is expressed in minutes, matching the string form and Laravel.
+     *
+     * @param int|string $max_attempts The number of attempts allowed per decay window, or the
+     *                                 name of a registered rate limiter.
+     * @param int $decay_minutes The length of the window in minutes. Ignored when a limiter name
+     *                           is given, because the limiter carries its own window.
+     *
+     * @return $this
+     *
+     * @since 1.0.0
+     */
+    public function throttle($max_attempts, int $decay_minutes = 1)
+    {
+        if (!\is_numeric($max_attempts)) {
+            return $this->middleware('throttle:' . $max_attempts);
+        }
+        return $this->middleware(\sprintf('throttle:%d,%d', $max_attempts, $decay_minutes));
     }
     /**
      * Set a regex pattern or callable validator for the specific route param.
@@ -950,98 +997,21 @@ class Route
         register_rest_route(static::$namespace, $this->get_formatted_endpoint(), ['methods' => \strtoupper($this->method), 'callback' => $this->resolve_route(), 'permission_callback' => fn($rest_request) => $this->resolve_permission_callback($rest_request)]);
     }
     /**
-     * Cache a class instance.
+     * Resolve a class through the application container.
      *
-     * @param string $abstract The class name to bind
-     * @param object $instance The instance of the class
+     * Controllers are built here, so their constructor dependencies follow the same bindings,
+     * singletons and defaults as every other service the container resolves.
      *
-     * @return void
-     *
-     * @since 1.0.0
-     */
-    protected function cache(string $abstract, $instance)
-    {
-        static::$instances[$abstract] = $instance;
-    }
-    /**
-     * Check if a class instance is cached.
-     *
-     * @param string $abstract The class name to check
-     *
-     * @return bool
-     *
-     * @since 1.0.0
-     */
-    protected function is_cached(string $abstract)
-    {
-        return isset(static::$instances[$abstract]);
-    }
-    /**
-     * Get a cached class instance.
-     *
-     * @param string $abstract The class name to get
-     *
-     * @return object
-     *
-     * @since 1.0.0
-     */
-    protected function get_cached(string $abstract)
-    {
-        return static::$instances[$abstract];
-    }
-    /**
-     * Resolve a class and its dependencies.
-     *
-     * @param string $abstract The class name to resolve
-     * @param array $resolving Stack of classes being resolved (for
+     * @param string $abstract The class name to resolve.
+     * @param array $resolving Unused; kept so subclasses that call or override this keep a compatible signature.
      *
      * @return object The resolved instance
-     *
-     * @throws \Exception
      *
      * @since 1.0.0
      */
     protected function make(string $abstract, array $resolving = [])
     {
-        if ($this->is_cached($abstract)) {
-            return $this->get_cached($abstract);
-        }
-        if (\in_array($abstract, $resolving, \true)) {
-            throw new Exception(\sprintf('Circular dependency detected for class "%s".', $abstract));
-        }
-        if (!\class_exists($abstract)) {
-            throw new Exception(\sprintf('Class "%s" does not exist.', $abstract));
-        }
-        $reflector = new ReflectionClass($abstract);
-        if ($reflector->isAbstract()) {
-            throw new Exception(\sprintf('Class "%s" is abstract and cannot be instantiated.', $abstract));
-        }
-        $constructor = $reflector->getConstructor();
-        if (!$constructor) {
-            return new $abstract();
-        }
-        if (!$constructor->isPublic()) {
-            throw new Exception(\sprintf('Class "%s" has a non-public constructor and cannot be instantiated.', $abstract));
-        }
-        $dependencies = [];
-        $resolving[] = $abstract;
-        foreach ($constructor->getParameters() as $parameter) {
-            $type = $parameter->getType();
-            if (!$type) {
-                throw new Exception(\sprintf('Parameter "%s" is missing a type hint in the constructor. Please add a class type hint.', $parameter->getName()));
-            }
-            if ($type->isBuiltin()) {
-                throw new Exception(\sprintf(
-                    'Parameter "%s" must be a class type, not a built-in type. Please specify a valid class dependency.',
-                    // phpcs:ignore Generic.Files.LineLength.TooLong
-                    $parameter->getName()
-                ));
-            }
-            $dependencies[] = $this->is_cached($type->getName()) ? $this->get_cached($type->getName()) : $this->make($type->getName(), $resolving);
-        }
-        $instance = $reflector->newInstanceArgs($dependencies);
-        $this->cache($abstract, $instance);
-        return $instance;
+        return app()->make($abstract);
     }
     /**
      * Make the method dependencies.
@@ -1059,9 +1029,7 @@ class Route
     protected function resolve_method_dependencies($abstract, $method)
     {
         $method_reflection = new ReflectionMethod($abstract, $method);
-        if (!$method_reflection->isPublic()) {
-            throw new Exception(\sprintf('Method "%s" is not public and cannot be called.', $method));
-        }
+        throw_unless($method_reflection->isPublic(), \sprintf('Method "%s" is not public and cannot be called.', $method), Exception::class);
         $dependencies = $this->categorize_parameters($method_reflection->getParameters());
         $this->assert_single_request_dependency($dependencies, $method);
         return $dependencies;
@@ -1128,12 +1096,8 @@ class Route
      */
     protected function assert_single_request_dependency(array $dependencies, string $handler)
     {
-        if (\count($dependencies['requests']) < 1) {
-            throw new InvalidArgumentException(\sprintf('The method "%s" must have at least one request dependency.', $handler));
-        }
-        if (\count($dependencies['requests']) > 1) {
-            throw new InvalidArgumentException(\sprintf('The method "%s" must have only one request dependency.', $handler));
-        }
+        throw_if(\count($dependencies['requests']) < 1, \sprintf('The method "%s" must have at least one request dependency.', $handler), InvalidArgumentException::class);
+        throw_if(\count($dependencies['requests']) > 1, \sprintf('The method "%s" must have only one request dependency.', $handler), InvalidArgumentException::class);
     }
     /**
      * Add a dependency to the dependencies array.
@@ -1440,19 +1404,7 @@ class Route
     public function dispatch_site(array $route_params = [])
     {
         $request_class = $this->resolve_request_class();
-        $request = app()->make($request_class)->make_from_http(
-            // phpcs:ignore Framework.NamingConventions.SnakeCaseVariable.NotSnakeCase
-            $_GET,
-            // phpcs:ignore Framework.NamingConventions.SnakeCaseVariable.NotSnakeCase
-            $_POST,
-            // phpcs:ignore Framework.NamingConventions.SnakeCaseVariable.NotSnakeCase
-            $_FILES,
-            // phpcs:ignore Framework.NamingConventions.SnakeCaseVariable.NotSnakeCase
-            $_SERVER,
-            $route_params,
-            // phpcs:ignore Framework.NamingConventions.SnakeCaseVariable.NotSnakeCase
-            $_COOKIE
-        );
+        $request = app()->make($request_class)->make_from_http(Superglobals::query(), Superglobals::post(), Superglobals::files(), Superglobals::server(), $route_params, Superglobals::cookie());
         $request->authorize_request();
         if (!empty($this->middlewares)) {
             $pipeline = $this->build_middleware_pipeline(function ($request) {
@@ -1590,20 +1542,12 @@ class Route
      */
     protected function resolve_controller(Request $request)
     {
-        if (!\is_array($this->action)) {
-            throw new InvalidRoutActionException(\sprintf('Invalid method registered for the route %s', $this->endpoint));
-        }
-        if (\count($this->action) !== 2) {
-            throw new InvalidRoutActionException(\sprintf('Invalid controller syntax for the route %s', $this->endpoint));
-        }
+        throw_unless(\is_array($this->action), \sprintf('Invalid method registered for the route %s', $this->endpoint), InvalidRoutActionException::class);
+        throw_if(\count($this->action) !== 2, \sprintf('Invalid controller syntax for the route %s', $this->endpoint), InvalidRoutActionException::class);
         [$controller, $method] = $this->action;
-        if (!\class_exists($controller)) {
-            throw new InvalidRoutActionException(\sprintf('Controller %s not found', $controller));
-        }
+        throw_unless(\class_exists($controller), \sprintf('Controller %s not found', $controller), InvalidRoutActionException::class);
         $controller_instance = $this->make($controller);
-        if (!\method_exists($controller_instance, $method)) {
-            throw new InvalidRoutActionException(\sprintf('The method %s is missing in the controller %s', $method, $controller));
-        }
+        throw_unless(\method_exists($controller_instance, $method), \sprintf('The method %s is missing in the controller %s', $method, $controller), InvalidRoutActionException::class);
         $dependencies = $this->resolve_method_dependencies($controller_instance, $method);
         $first_request = array_first($dependencies['requests']);
         $request_position = $first_request['position'];
@@ -1623,15 +1567,80 @@ class Route
     {
         return \array_reduce(\array_reverse($this->middlewares), function ($next, $middleware) {
             return function ($request) use($next, $middleware) {
-                if (!\is_subclass_of($middleware, Middleware::class)) {
-                    throw new InvalidArgumentException(\sprintf('Middleware %s must implement the %s interface.', $middleware, Middleware::class));
-                }
-                return (new $middleware())->handle($request, $next);
+                [$class, $parameters] = static::parse_middleware($middleware);
+                throw_unless(\is_subclass_of($class, Middleware::class), \sprintf('Middleware %s must implement the %s interface.', $class, Middleware::class), InvalidArgumentException::class);
+                return (new $class())->handle($request, $next, ...$parameters);
             };
         }, $destination);
     }
     /**
+     * Register a middleware class under a short alias.
+     *
+     * The alias can then be used anywhere a route declares middleware, on its own or carrying
+     * arguments after a colon.
+     *
+     * @param string $name The alias.
+     * @param string $class The middleware class the alias resolves to.
+     *
+     * @return void
+     *
+     * @since 1.0.0
+     */
+    public static function middleware_alias(string $name, string $class)
+    {
+        static::$middleware_aliases[$name] = $class;
+    }
+    /**
+     * Get every registered middleware alias.
+     *
+     * @return array
+     *
+     * @since 1.0.0
+     */
+    public static function get_middleware_aliases()
+    {
+        return static::$middleware_aliases;
+    }
+    /**
+     * Split a middleware reference into the class it names and the arguments it carries.
+     *
+     * Everything before the first colon is the name, which is resolved through the alias registry
+     * and otherwise treated as a class name. Everything after it is a comma separated argument
+     * list. A reference without a colon carries no arguments, which is why a fully qualified class
+     * name keeps working untouched.
+     *
+     * @param mixed $middleware The middleware reference declared on the route.
+     *
+     * @return array The resolved class name and its arguments.
+     *
+     * @throws InvalidMiddlewareException When an alias cannot be resolved to a class.
+     *
+     * @since 1.0.0
+     */
+    protected static function parse_middleware($middleware)
+    {
+        if (!\is_string($middleware)) {
+            return [$middleware, []];
+        }
+        $name = $middleware;
+        $parameters = [];
+        if (\strpos($middleware, ':') !== \false) {
+            [$name, $arguments] = \explode(':', $middleware, 2);
+            $parameters = $arguments === '' ? [] : \explode(',', $arguments);
+        }
+        if (isset(static::$middleware_aliases[$name])) {
+            return [static::$middleware_aliases[$name], $parameters];
+        }
+        throw_unless(\class_exists($name), \sprintf('Middleware [%s] is not a registered alias and is not a resolvable class.', $name), InvalidMiddlewareException::class);
+        return [$name, $parameters];
+    }
+    /**
      * Resolve the permission callback for the route.
+     *
+     * Memoized per request object: WordPress core calls this a second time for the same request
+     * when it computes the Allow response header, and re-running middleware for that second call
+     * would charge any middleware with a side effect, such as the rate limiter, twice for what the
+     * client experiences as a single request.
      *
      * @param WP_REST_Request $rest_request The REST request object.
      *
@@ -1640,6 +1649,25 @@ class Route
      * @since 1.0.0
      */
     protected function resolve_permission_callback($rest_request)
+    {
+        if ($this->permission_checked_request === $rest_request) {
+            return $this->permission_result;
+        }
+        $result = $this->compute_permission_result($rest_request);
+        $this->permission_checked_request = $rest_request;
+        $this->permission_result = $result;
+        return $result;
+    }
+    /**
+     * Run the route's middleware pipeline and compute the permission verdict.
+     *
+     * @param WP_REST_Request $rest_request The REST request object.
+     *
+     * @return bool|WP_Error
+     *
+     * @since 1.0.0
+     */
+    protected function compute_permission_result($rest_request)
     {
         $request = $this->make_framework_request($rest_request);
         try {
@@ -1652,6 +1680,8 @@ class Route
             $pipeline($request);
             $this->resolved_request = $this->expose($request);
             return \true;
+        } catch (HttpException $exception) {
+            return new WP_Error($exception->error_code(), $exception->getMessage(), \array_merge(['status' => $exception->get_status()], $exception->get_headers() ? ['headers' => $exception->get_headers()] : []));
         } catch (AuthorizationException $exception) {
             return new WP_Error('rest_forbidden', $exception->getMessage(), ['status' => $exception->getCode()]);
         }

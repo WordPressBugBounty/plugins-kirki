@@ -34,7 +34,7 @@ class JoinClause extends QueryBuilder
     /**
      * The parent QueryBuilder instance.
      *
-     * @var \Framework\Database\Query\QueryBuilder
+     * @var \Kirki\Framework\Database\Query\QueryBuilder
      *
      * @since 1.0.0
      */
@@ -42,7 +42,7 @@ class JoinClause extends QueryBuilder
     /**
      * The query compiler from the parent builder.
      *
-     * @var \Framework\Database\Query\QueryCompiler
+     * @var \Kirki\Framework\Database\Query\QueryCompiler
      *
      * @since 1.0.0
      */
@@ -50,7 +50,7 @@ class JoinClause extends QueryBuilder
     /**
      * The database connection from the parent builder.
      *
-     * @var \Framework\Database\Connection\Connection
+     * @var \Kirki\Framework\Database\Connection\Connection
      *
      * @since 1.0.0
      */

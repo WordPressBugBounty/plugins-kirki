@@ -18,18 +18,18 @@ use Kirki\Framework\Supports\Somoy;
 /**
  * Facade proxy for Somoy exposing static date and time factories.
  *
- * @method static \Framework\Contracts\SomoyInterface now(\DateTimeZone|string|null $timezone = null)
- * @method static \Framework\Contracts\SomoyInterface today(\DateTimeZone|string|null $timezone = null)
- * @method static \Framework\Contracts\SomoyInterface yesterday(\DateTimeZone|string|null $timezone = null)
- * @method static \Framework\Contracts\SomoyInterface tomorrow(\DateTimeZone|string|null $timezone = null)
- * @method static \Framework\Contracts\SomoyInterface parse(\DateTimeInterface|string|int|float|null $time = null, \DateTimeZone|string|null $timezone = null)
- * @method static \Framework\Contracts\SomoyInterface instance(\DateTimeInterface $date)
- * @method static \Framework\Contracts\SomoyInterface create_from_timestamp(int|float|string $timestamp, \DateTimeZone|string|null $timezone = null)
- * @method static \Framework\Contracts\SomoyInterface create_from_format(string $format, string $time, \DateTimeZone|string|null $timezone = null)
- * @method static \Framework\Contracts\SomoyInterface create(int|null $year = null, int|null $month = null, int|null $day = null, int|null $hour = null, int|null $minute = null, int|null $second = null, \DateTimeZone|string|null $timezone = null)
+ * @method static \Kirki\Framework\Contracts\SomoyInterface now(\DateTimeZone|string|null $timezone = null)
+ * @method static \Kirki\Framework\Contracts\SomoyInterface today(\DateTimeZone|string|null $timezone = null)
+ * @method static \Kirki\Framework\Contracts\SomoyInterface yesterday(\DateTimeZone|string|null $timezone = null)
+ * @method static \Kirki\Framework\Contracts\SomoyInterface tomorrow(\DateTimeZone|string|null $timezone = null)
+ * @method static \Kirki\Framework\Contracts\SomoyInterface parse(\DateTimeInterface|string|int|float|null $time = null, \DateTimeZone|string|null $timezone = null)
+ * @method static \Kirki\Framework\Contracts\SomoyInterface instance(\DateTimeInterface $date)
+ * @method static \Kirki\Framework\Contracts\SomoyInterface create_from_timestamp(int|float|string $timestamp, \DateTimeZone|string|null $timezone = null)
+ * @method static \Kirki\Framework\Contracts\SomoyInterface create_from_format(string $format, string $time, \DateTimeZone|string|null $timezone = null)
+ * @method static \Kirki\Framework\Contracts\SomoyInterface create(int|null $year = null, int|null $month = null, int|null $day = null, int|null $hour = null, int|null $minute = null, int|null $second = null, \DateTimeZone|string|null $timezone = null)
  * @method static bool is_valid_date(mixed $value)
- * @see    \Framework\Supports\Somoy
- * @see    \Framework\Contracts\SomoyInterface
+ * @see    \Kirki\Framework\Supports\Somoy
+ * @see    \Kirki\Framework\Contracts\SomoyInterface
  */
 class Date extends Facade
 {

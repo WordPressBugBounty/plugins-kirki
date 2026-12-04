@@ -12,8 +12,6 @@ use Kirki\App\Models\PostMeta;
 use Kirki\App\Utils\PostUtil;
 use Kirki\Framework\Sanitizer;
 
-use function Kirki\App\is_not_empty_array;
-
 class PageUrl {
 
     /**

@@ -12,7 +12,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use Kirki\HelperFunctions;
+use Kirki\Framework\Supports\Facades\Http;
 
+use function Kirki\App\is_truthy;
 
 /**
  * Symbol API Class
@@ -155,6 +157,7 @@ class Symbol {
 	public static function fetch_symbol() {
 		$symbol_id              = HelperFunctions::sanitize_text( isset( $_POST['id'] ) ? $_POST['id'] : null );
 		// $symbol_element_prop    = isset( $_POST['symbolElementProp'] ) ? $_POST['symbolElementProp'] : null;
+		$from_editor            = isset( $_POST['from_editor'] ) && 'true' === HelperFunctions::sanitize_text( $_POST['from_editor'] );
 		$component_field_values = isset( $_POST['componentFieldValues'] ) ? $_POST['componentFieldValues'] : null;
 		$collection_item        = isset( $_POST['collectionItem'] ) ? $_POST['collectionItem'] : null;
 		$variable_css           = isset( $_POST['variableCSS'] ) ? $_POST['variableCSS'] : true;
@@ -171,7 +174,7 @@ class Symbol {
 				$options[ $key ] = json_decode( json_encode( $value ) );
 			}
 		}
-		self::get_single_symbol( $symbol_id, false, true, false, $options, $variable_css, $component_field_values );
+		self::get_single_symbol( $symbol_id, false, true, false, $options, $variable_css, $component_field_values, $from_editor );
 	}
 
 
@@ -196,7 +199,8 @@ class Symbol {
 		$symbol_element_prop = false,
 		$options = array(),
 		$variable_css = true,
-		$component_field_values = false
+		$component_field_values = false,
+		$from_editor = false
 	) {
 		//phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated,WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$symbol_id = $symbol_id ? $symbol_id : HelperFunctions::sanitize_text( isset( $_GET['symbol_id'] ) ? $_GET['symbol_id'] : null );
@@ -322,7 +326,7 @@ class Symbol {
 				);
 			}
 			if ( $html === true ) {
-				$symbol['html'] = self::get_symbol_html_preview( $symbol, $options, $variable_css );
+				$symbol['html'] = self::get_symbol_html_preview( $symbol, $options, $variable_css, $from_editor );
 			}
 		}
 
@@ -912,7 +916,7 @@ class Symbol {
 	 * @deprecated
 	 * @see \Kirki\App\Managers\SymbolManager::get_preview_html()
 	 */
-	private static function get_symbol_html_preview( $symbol, $options = array(), $variable_css = true ) {
+	private static function get_symbol_html_preview( $symbol, $options = array(), $variable_css = true, $from_editor = false ) {
 		if ( ! $symbol['symbolData'] ) {
 			return '';
 		}
@@ -928,10 +932,10 @@ class Symbol {
 				array( 'include_component_field_metadata' => true )
 			),
 			'get_style'              => true,
-			'get_variable'           => HelperFunctions::isTruthy( $variable_css ),
+			'get_variable'           => is_truthy( $variable_css ),
 			'should_take_app_script' => false,
 			'prefix'                 => 'kirki-s' . $symbol['id'],
-			'get_initial_script'     => false
+			'get_initial_script'     => ! $from_editor
 		);
 
 		$s = HelperFunctions::get_html_using_preview_script( $params );
@@ -1143,18 +1147,20 @@ class Symbol {
 
 		$safe_url = self::rebuild_url( $requested );
 
-		$response = HelperFunctions::http_get( $safe_url, array(
-			'timeout'   => 30,
-			'sslverify' => false,   
-			'redirection' => 0,  
-    ));
+		$response = Http::with_options(
+			array(
+				'timeout'            => 30,
+				'sslverify'          => false,
+				'redirection'        => 0,
+				'reject_unsafe_urls' => true,
+			)
+		)->get( $safe_url );
 
-		if ( is_wp_error( $response ) ) {
-      wp_send_json_error( 'Request failed', 502 );
-    }
+		if ( ! $response->successful() ) {
+			wp_send_json_error( 'Request failed', 502 );
+		}
 
-		$body = wp_remote_retrieve_body( $response );
-    $data = json_decode( $body, true );
+		$data = $response->json();
 
 
 		$params = array(

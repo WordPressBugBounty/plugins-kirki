@@ -16,6 +16,7 @@ use Kirki\Framework\Supports\Facades\Guard;
 use Kirki\Framework\Wordpress\UserMeta;
 use Exception;
 use function Kirki\Framework\Polyfill\str_starts_with;
+use function Kirki\Framework\throw_unless;
 use function Kirki\Framework\with_prefix;
 /**
  * Wrapper around WP_User providing fluent capability checks via can_* magic methods.
@@ -352,9 +353,7 @@ class User
      */
     public function __call($name, $arguments = [])
     {
-        if (!str_starts_with($name, 'can_')) {
-            throw new Exception(\sprintf('Method %s does not exist', $name));
-        }
+        throw_unless(str_starts_with($name, 'can_'), \sprintf('Method %s does not exist', $name), Exception::class);
         $action = \preg_replace('/^can_/', '', $name);
         return $this->can($action, $arguments);
     }

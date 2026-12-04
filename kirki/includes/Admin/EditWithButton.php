@@ -13,7 +13,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use Kirki\HelperFunctions;
 use Kirki\Admin\AdminMenu;
+use Kirki\App\Supports\Facades\Page as PageFacade;
+use Kirki\App\Supports\PageUrl;
 
+use function Kirki\Framework\user;
 
 /**
  * EditWithButton Class
@@ -42,25 +45,18 @@ class EditWithButton {
 		if ( is_admin_bar_showing() && is_singular() && isset( $post->ID ) ) {
 
 			// Check if the editor mode is set to "Kirki" and if the user has edit access
-			$editor_mode = HelperFunctions::is_editor_mode_is_kirki( $post->ID );
-			if ( $editor_mode && HelperFunctions::user_has_post_edit_access( $post->ID ) ) {
+			$editor_mode = PageFacade::is_kirki_editor_mode($post->ID);
+			if ( $editor_mode && user()->has_edit_access() ) {
 
-				// Fetch the post URLs using your existing helper functions
-				$post_url_arr = HelperFunctions::get_post_url_arr_from_post_id(
-					$post->ID,
-					array(
-						'editor_url' => true,
-						'ajax_url'   => true,
-					)
-				);
+				$page_url = PageUrl::create($post->ID);
 
 				// Add the custom button to the admin bar
 				$wp_admin_bar->add_node(
 					array(
 						'id'                  => 'edit_with_kirki', // Unique ID for the button
 						'title'               => '<span class="dashicons-kirki" style="padding: 10px;"></span>&nbsp ' . esc_html__( 'Edit with Kirki', 'kirki' ), // Button content
-						'href'                => $post_url_arr['editor_url'], // URL to the XYZ editor
-						'ajaxUrl'             => $post_url_arr['ajax_url'],
+						'href'                => $page_url->get_editor_url(), // URL to the XYZ editor
+						'ajaxUrl'             => $page_url->get_ajax_url(),
 						'action'              => KIRKI_EDITOR_ACTION,
 						'isEditorModeIsKirki' => $editor_mode,
 						'postId'              => get_the_ID(),
@@ -85,16 +81,16 @@ class EditWithButton {
 	 * @return array
 	 */
 	public function filter_post_row_actions( $actions, $post ) {
-
 		$exclude_post_statuses = array('trash');
 		if (in_array($post->post_status, $exclude_post_statuses)) {
 			unset($actions['edit_with_kirki']);
 			return $actions;
 		}
 
-		$editor_mode = HelperFunctions::is_editor_mode_is_kirki( $post->ID );
-		if ( $editor_mode && HelperFunctions::user_has_post_edit_access( $post->ID ) ) {
-			$editor_url                                 = HelperFunctions::get_post_url_arr_from_post_id( $post->ID, array( 'editor_url' => true ) )['editor_url'];
+		$editor_mode = PageFacade::is_kirki_editor_mode($post->ID);
+		
+		if ( $editor_mode && user()->has_edit_access() ) {
+			$editor_url = PageUrl::create($post->ID)->get_editor_url();
 			$actions[ 'edit_with_' . 'kirki' ] = sprintf(
 				'<a href="%1$s" style="color:#9353FF;">%2$s</a>',
 				$editor_url,
@@ -112,27 +108,18 @@ class EditWithButton {
 	 * @return void
 	 */
 	public function add_custom_button_click_functionality( $hook ) {
-		global $post;
-
 		if ( 'post-new.php' === $hook || 'post.php' === $hook ) {
 			$version      = KIRKI_VERSION;
-			$editor_mode  = HelperFunctions::is_editor_mode_is_kirki( get_the_ID() );
-			$post_url_arr = HelperFunctions::get_post_url_arr_from_post_id(
-				get_the_ID(),
-				array(
-					'editor_url' => true,
-					'ajax_url'   => true,
-					'rest_url'   => true,
-				)
-			);
+			$editor_mode  = PageFacade::is_kirki_editor_mode(get_the_ID());
+			$page_url = PageUrl::create(get_the_ID());
 			wp_enqueue_script( 'custom_link', KIRKI_ASSETS_URL . 'js/admin/custom-link-in-toolbar.js', array(), $version, true );
 			wp_localize_script(
 				'custom_link',
 				'kirki_admin',
 				array(
-					'postEditURL'         => $post_url_arr['editor_url'],
-					'ajaxUrl'             => $post_url_arr['ajax_url'],
-					'restUrl'			  => $post_url_arr['rest_url'],
+					'postEditURL'         => $page_url->get_editor_url(),
+					'ajaxUrl'             => $page_url->get_ajax_url(),
+					'restUrl'			  => $page_url->get_rest_url(),
 					'action'              => KIRKI_EDITOR_ACTION,
 					'isEditorModeIsKirki' => $editor_mode,
 					'postId'              => get_the_ID(),

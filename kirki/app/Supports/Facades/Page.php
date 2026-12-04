@@ -5,6 +5,8 @@ namespace Kirki\App\Supports\Facades;
 defined( 'ABSPATH' ) || exit;
 
 use Kirki\App\Managers\PageManager;
+use Kirki\App\Models\Page as PageModel;
+use Kirki\App\Models\Post as PostModel;
 use Kirki\Framework\Collections\Collection;
 use Kirki\Framework\Facade;
 /**
@@ -25,13 +27,11 @@ use Kirki\Framework\Facade;
  * @method static mixed read_page_meta(int $page_id, string $meta_key, $stage_version = false, $default = null)
  * @method static void write_page_meta(int $page_id, string $meta_key, $value, $stage_version = false)
  * @method static \Kirki\App\Repositories\PageStageRepository stages()
- * @method static string get_staged_meta_name(string $meta_name, int $page_id, $stage_version = false, $stage_only = false) @deprecated
  * @method static array|null get_published_staged_version_info(int $page_id) 
  * @method static int|false get_published_stage_version(int $page_id)
  * @method static array get_page_styleblocks(int $page_id, $stage_version = false) 
- * @method static mixed get_global_data_using_key(string $key)
  * @method static array merge_style_blocks($a, $b)
- * @method static string get_variable_mode($page)
+ * @method static string get_variable_mode(PageModel|PostModel|int $page)
  * @method static array get_all_block_post_ids()
  * @method static int|null get_most_recent_unpublished_stage_version(int $page_id)
  * @method static int get_front_page_id()
@@ -40,6 +40,7 @@ use Kirki\Framework\Facade;
  * @method static int restore_stage_version(int $page_id, int $old_version_id)
  * @method static Collection remove_stage_version(int $page_id, int $stage_version)
  * @method static array|null get_staged_version_info(int $page_id, int $stage_version)
+ * @method static string normalize_style_block_name(string $string)
  * 
  * @see \Kirki\App\Managers\PageManager
  */

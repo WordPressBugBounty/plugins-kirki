@@ -43,7 +43,7 @@ use Kirki\Framework\Facade;
  * @method static int|false last_modified(string $path)
  * @method static bool make(string $path)
  * @method static bool make_dir(string $path)
- * @see    \Framework\Filesystem\Filesystem
+ * @see    \Kirki\Framework\Filesystem\Filesystem
  */
 class File extends Facade
 {

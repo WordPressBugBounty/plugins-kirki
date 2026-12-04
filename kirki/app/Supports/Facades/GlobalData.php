@@ -12,7 +12,6 @@ use Kirki\Framework\Facade;
  * @method static mixed get(string $key)
  * @method static void update(string $key, $value)
  * @method static array get_deprecated_global_style_blocks()
- * @method static void update_deprecated_global_style_blocks($styles)
  * @method static array get_style_blocks()
  * @method static void update_style_blocks($styles)
  * @method static array get_global_ui_controller()

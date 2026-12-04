@@ -23,7 +23,7 @@ class QueryCompiler
     /**
      * The database connection instance used to execute queries.
      *
-     * @var \Framework\Database\Connection\Connection
+     * @var \Kirki\Framework\Database\Connection\Connection
      *
      * @since 1.0.0
      */

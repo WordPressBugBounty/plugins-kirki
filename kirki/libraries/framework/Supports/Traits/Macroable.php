@@ -13,6 +13,7 @@ namespace Kirki\Framework\Supports\Traits;
 
 \defined('ABSPATH') || exit;
 use BadMethodCallException;
+use function Kirki\Framework\throw_anyway;
 trait Macroable
 {
     /**
@@ -67,7 +68,7 @@ trait Macroable
         if (isset(static::$macros[$method])) {
             return \call_user_func_array(static::$macros[$method]->bindTo($this, static::class), $arguments);
         }
-        throw new BadMethodCallException(\sprintf('Method %s::%s does not exist.', static::class, esc_html($method)));
+        throw_anyway(\sprintf('Method %s::%s does not exist.', static::class, esc_html($method)), BadMethodCallException::class);
     }
     /**
      * Dynamically handle calls to the class.
@@ -86,6 +87,6 @@ trait Macroable
         if (isset(static::$macros[$method])) {
             return \call_user_func_array(static::$macros[$method]->bindTo(null, static::class), $arguments);
         }
-        throw new BadMethodCallException(\sprintf('Method %s::%s does not exist.', static::class, esc_html($method)));
+        throw_anyway(\sprintf('Method %s::%s does not exist.', static::class, esc_html($method)), BadMethodCallException::class);
     }
 }

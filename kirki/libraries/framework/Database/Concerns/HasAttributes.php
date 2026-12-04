@@ -27,6 +27,8 @@ use function Kirki\Framework\app;
 use function Kirki\Framework\collection;
 use function Kirki\Framework\Polyfill\str_contains;
 use function Kirki\Framework\tap;
+use function Kirki\Framework\throw_anyway;
+use function Kirki\Framework\throw_if;
 trait HasAttributes
 {
     /**
@@ -77,6 +79,14 @@ trait HasAttributes
      * @since 1.0.0
      */
     protected $date_format;
+    /**
+     * The appends attributes to model attributes array
+     * 
+     * @var array
+     * 
+     * @since 1.0.0
+     */
+    protected $appends = [];
     /**
      * The primitive cast types.
      *
@@ -154,10 +164,8 @@ trait HasAttributes
     {
         $relation = $this->{$method}();
         if (!$relation instanceof Relation) {
-            if (\is_null($relation)) {
-                throw new LogicException(\sprintf('%s::%s must return a relationship instance, ' . 'but "null" was returned. Was the "return" keyword used?', static::class, $method));
-            }
-            throw new LogicException(\sprintf('%s::%s must return a relationship instance.', static::class, $method));
+            throw_if(\is_null($relation), \sprintf('%s::%s must return a relationship instance, ' . 'but "null" was returned. Was the "return" keyword used?', static::class, $method), LogicException::class);
+            throw_anyway(\sprintf('%s::%s must return a relationship instance.', static::class, $method), LogicException::class);
         }
         return tap($relation->get_results(), function ($results) use($method) {
             $this->set_relation($method, $results);
@@ -205,6 +213,86 @@ trait HasAttributes
             return \false;
         }
         return \array_key_exists($key, $this->attributes) || \array_key_exists($key, $this->casts) || $this->has_get_mutator($key) || $this->is_class_castable($key);
+    }
+    /**
+     * Append attributes from model to its array
+     * 
+     * @param array $attributes The attributes to append to the array
+     *
+     * @return $this
+     * 
+     * @since 1.0.0
+     */
+    public function append($attributes)
+    {
+        $this->appends = \array_values(\array_unique(\array_merge($this->appends, \is_string($attributes) ? \func_get_args() : $attributes)));
+        return $this;
+    }
+    /**
+     * Get the appended attributes to the array
+     * 
+     * @return array
+     * 
+     * @since 1.0.0
+     */
+    public function get_appends()
+    {
+        return $this->appends;
+    }
+    /**
+     * Set the appends accessors to the append on the model array
+     * 
+     * @param array $appends The accessors to appends
+     * 
+     * @return $this
+     * 
+     * @since 1.0.0
+     */
+    public function set_appends(array $appends)
+    {
+        $this->appends = $appends;
+        return $this;
+    }
+    /**
+     * Merge new appends with the existing ones
+     * 
+     * @param array $appends The appends to merge
+     * 
+     * @return $this
+     * 
+     * @since 1.0.0
+     */
+    public function merge_appends(array $appends)
+    {
+        if ($appends === []) {
+            return $this;
+        }
+        $this->appends = \array_values(\array_unique(\array_merge($this->appends, $appends)));
+        return $this;
+    }
+    /**
+     * Check if an attribute exists to the appends
+     * 
+     * @param string $attribute The attribute to check
+     * 
+     * @return bool
+     *
+     * @since 1.0.0
+     */
+    public function has_append($attribute)
+    {
+        return \in_array($attribute, $this->get_appends());
+    }
+    /**
+     * Remove all the appends
+     * 
+     * @return $this
+     * 
+     * @since 1.0.0
+     */
+    public function without_appends()
+    {
+        return $this->set_appends([]);
     }
     /**
      * Get the attribute value.
@@ -285,6 +373,17 @@ trait HasAttributes
         return $this->attributes;
     }
     /**
+     * Get the arrayable attributes
+     * 
+     * @return array<string, mixed>
+     *
+     * @since 1.0.0
+     */
+    protected function get_arrayable_attributes()
+    {
+        return $this->get_attributes();
+    }
+    /**
      * Get the attributes array for insert.
      *
      * @return array
@@ -354,9 +453,7 @@ trait HasAttributes
     protected function cast_attribute_as_json($key, $value)
     {
         $value = $this->as_json($value);
-        if ($value === \false) {
-            throw new InvalidCastException($this, $key, 'json');
-        }
+        throw_if($value === \false, $this, InvalidCastException::class, $key, 'json');
         return $value;
     }
     /**
@@ -735,7 +832,7 @@ trait HasAttributes
         if (\class_exists($cast_type)) {
             return \true;
         }
-        throw new InvalidCastException($this, $key, $cast_type);
+        throw_anyway($this, InvalidCastException::class, $key, $cast_type);
     }
     /**
      * Get the class castable attribute value.
@@ -802,7 +899,7 @@ trait HasAttributes
      *
      * @param mixed $value The value to convert
      *
-     * @return \Framework\Contracts\SomoyInterface The date value
+     * @return \Kirki\Framework\Contracts\SomoyInterface The date value
      *
      * @since 1.0.0
      */
@@ -815,7 +912,7 @@ trait HasAttributes
      *
      * @param mixed $value The value.
      *
-     * @return \Framework\Contracts\SomoyInterface The date time value
+     * @return \Kirki\Framework\Contracts\SomoyInterface The date time value
      *
      * @since 1.0.0
      */
@@ -1070,10 +1167,32 @@ trait HasAttributes
     public function attributes_to_array()
     {
         $attributes = $this->get_attributes();
-        $attributes = $this->resolve_date_attributes($attributes = $this->get_attributes());
+        $attributes = $this->resolve_date_attributes($attributes = $this->get_arrayable_attributes());
         $attributes = $this->resolve_mutated_attributes($attributes);
         $attributes = $this->resolve_casted_attributes($attributes);
+        foreach ($this->get_appends() as $key) {
+            $attributes[$key] = $this->mutate_attribute_for_array($key);
+        }
         return $attributes;
+    }
+    /**
+     * Mutate the attribute for the model attribute array
+     * 
+     * @param string $key The key to add
+     * 
+     * @return mixed
+     * 
+     * @since 1.0.0
+     */
+    protected function mutate_attribute_for_array($key)
+    {
+        $value = null;
+        if ($this->is_class_castable($key)) {
+            $value = $this->get_class_castable_attribute_value($key, $value);
+        } elseif ($this->has_get_mutator($key)) {
+            $value = $this->mutate_attribute($key, $value);
+        }
+        return $value;
     }
     /**
      * Resolve date attributes.

@@ -19,7 +19,7 @@ use Kirki\Framework\Facade;
  * @method static mixed authorize(string $ability, $model = null, ...$arguments)
  * @method static bool allows(string $ability, $model = null, ...$arguments)
  * @method static bool denies(string $ability, $model = null, ...$arguments)
- * @see    \Framework\Managers\PolicyManager
+ * @see    \Kirki\Framework\Managers\PolicyManager
  */
 class Guard extends Facade
 {

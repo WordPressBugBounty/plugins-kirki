@@ -19,6 +19,7 @@ use InvalidArgumentException;
 use enshrined\svgSanitize\Sanitizer;
 use Exception;
 use Kirki\App\Services\FontService;
+use Kirki\Framework\Supports\Facades\File;
 
 /**
  * Media API Class
@@ -452,7 +453,7 @@ class Media {
 		$font_folder         = trailingslashit( $uploads['basedir'] ) .'kirki-fonts/' . $renamed_folder_name;
 
 		if ( is_dir( $font_folder ) ) {
-			self::delete_dir( $font_folder );
+			File::delete( $font_folder );
 		}
 
 		wp_mkdir_p( $font_folder );
@@ -621,14 +622,14 @@ class Media {
 				$font_folder         = trailingslashit( $uploads['basedir'] ) .'kirki-fonts/' . $renamed_folder_name;
 
 				if ( is_dir( $font_folder ) ) {
-					self::delete_dir( $font_folder );
+					File::delete( $font_folder );
 				}
 				wp_mkdir_p( $font_folder );
 			}
 
 			if ( $comparison_slug !== $common_family_slug ) {
 				wp_delete_file( $temp_font );
-				self::delete_dir( $font_folder );
+				File::delete( $font_folder );
 				self::cleanup_temp_files( $temp_dir );
 				wp_send_json(
 					array(
@@ -748,73 +749,6 @@ class Media {
 		$base = $parts[0];
 
 		return self::normalize_font_family_slug( $base );
-	}
-
-	/**
-	 * Remove custom font folder from server
-	 *
-	 * @return void wp_send_json.
-	 * 
-	 * @deprecated
-	 * @see \Kirki\App\Services\FontService::remove_custom_fonts_permanently_from_directory()
-	 */
-	public static function remove_custom_font_folder_from_server() {        //phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$data = HelperFunctions::sanitize_text( isset( $_POST['data'] ) ? $_POST['data'] : null );
-		if ( ! $data ) {
-			wp_send_json(
-				array(
-					'status'  => 'fail',
-					'message' => 'Invalid post data',
-				)
-			);
-			die();
-		}
-		$fonts = json_decode( stripslashes( $data ), true );
-
-		(new FontService())->remove_custom_fonts_permanently( $fonts );
-
-		// foreach ( $fonts as $key => $value ) {
-		// 	$upload_root_dir = wp_upload_dir()['basedir'];
-		// 	$upload_dir      = $upload_root_dir . '/' .'kirki-fonts/' . $value['family'];
-		// 	if ( is_dir( $upload_dir ) ) {
-		// 		self::delete_dir( $upload_dir );
-		// 	}
-
-		// 	// Remove font from local.
-		// 	$font_family_slug = sanitize_title_with_dashes( $value['family'] );
-		// 	$font_local_dir   = WP_CONTENT_DIR . "/uploads/kirki-fonts/{$font_family_slug}";
-
-		// 	if ( is_dir( $font_local_dir ) ) {
-		// 		HelperFunctions::delete_directory( $font_local_dir );
-		// 	}
-		// }
-		wp_send_json(
-			array(
-				'status'  => 'success',
-				'message' => 'Font folder deleted success',
-				// 'url'     => $upload_dir,
-			)
-		);
-	}
-
-	/**
-	 * Delete Dir
-	 *
-	 * @param string $dir_path directory path string.
-	 * @throws InvalidArgumentException If the $dir_path is not a directory.
-	 * @return void
-	 * @deprecated
-	 * @see \Kirki\Framework\Supports\Facades\File::delete()
-	 */
-	public static function delete_dir( $dir_path ) {
-		global $wp_filesystem;
-		if ( ! is_object( $wp_filesystem ) ) {
-			WP_Filesystem();
-		}
-		if ( ! is_dir( $dir_path ) ) {
-			return;
-		}
-		$wp_filesystem->delete( $dir_path, true );
 	}
 
 	/**
@@ -1135,11 +1069,15 @@ class Media {
 		$name       = isset( $file['name'] ) ? strtolower( (string) $file['name'] ) : '';
 		$ext_is_svg = ( '.svg' === substr( $name, -4 ) );
 
+		if(! $ext_is_svg){
+			return $file;
+		}
+
 		$contents       = file_get_contents( $file['tmp_name'] );
 		$looks_like_svg = is_string( $contents ) && stripos( $contents, '<svg' ) !== false;
 
 		// Not an SVG by any signal: leave it for WordPress to handle.
-		if ( ! $ext_is_svg && ! $looks_like_svg ) {
+		if (! $looks_like_svg ) {
 			return $file;
 		}
 

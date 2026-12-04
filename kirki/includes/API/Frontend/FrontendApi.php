@@ -7,14 +7,13 @@
 
 namespace Kirki\API\Frontend;
 
-use Kirki\API\Frontend\Controllers\FormController;
-
 if (!defined('ABSPATH')) {
 	exit; // Exit if accessed directly.
 }
 
 use Kirki\API\Frontend\Controllers\CollectionController;
 
+use function Kirki\Framework\app;
 
 /**
  * Frontend API Class
@@ -29,8 +28,6 @@ class FrontendApi
 	 */
 	public static function register()
 	{
-		// @todo: remove later
-		// (new FormController())->register_routes();
-		(new CollectionController())->register_routes();
+		app(CollectionController::class)->register_routes();
 	}
 }

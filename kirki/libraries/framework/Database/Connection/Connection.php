@@ -27,6 +27,8 @@ use Exception;
 use RuntimeException;
 use function Kirki\Framework\collection;
 use function Kirki\Framework\Polyfill\str_contains;
+use function Kirki\Framework\throw_anyway;
+use function Kirki\Framework\throw_if;
 class Connection
 {
     /**
@@ -103,7 +105,7 @@ class Connection
             global $wpdb;
             $this->db = $wpdb;
         } catch (Exception $error) {
-            throw new Exception("Database connection failed: " . $error->getMessage());
+            throw_anyway("Database connection failed: " . $error->getMessage());
         }
     }
     /**
@@ -315,18 +317,12 @@ class Connection
     {
         try {
             $result = $callback($query, $bindings);
-            if (!empty($this->db->last_error)) {
-                throw new Exception($this->db->last_error);
-            }
-            if ($this->db->rows_affected < 0) {
-                throw new Exception(\sprintf('Query failed: %s', $query), 500);
-            }
+            throw_if(!empty($this->db->last_error), $this->db->last_error ?? '');
+            throw_if($this->db->rows_affected < 0, \sprintf('Query failed: %s', $query), Exception::class, 500);
             return $result;
         } catch (Exception $error) {
-            if ($this->is_unique_constraint_error($error)) {
-                throw new UniqueConstraintViolationException($query, $this->prepare_bindings($bindings), $error);
-            }
-            throw new QueryException($query, $this->prepare_bindings($bindings), $error);
+            throw_if($this->is_unique_constraint_error($error), $query, UniqueConstraintViolationException::class, $this->prepare_bindings($bindings), $error);
+            throw_anyway($query, QueryException::class, $this->prepare_bindings($bindings), $error);
         }
     }
     /**
@@ -433,7 +429,7 @@ class Connection
     /**
      * Get a new query builder instance.
      *
-     * @return \Framework\Database\Query\QueryBuilder
+     * @return \Kirki\Framework\Database\Query\QueryBuilder
      *
      * @since 1.0.0
      */
@@ -523,14 +519,10 @@ class Connection
         } elseif (\is_bool($value)) {
             return $this->escape_bool($value);
         } elseif (\is_array($value)) {
-            throw new RuntimeException('Database connection does not support escaping arrays.');
+            throw_anyway('Database connection does not support escaping arrays.', RuntimeException::class);
         } else {
-            if (str_contains($value, "\x00")) {
-                throw new RuntimeException('Strings with null bytes cannot be escaped.');
-            }
-            if (\preg_match('//u', $value) === \false) {
-                throw new RuntimeException('Strings with invalid UTF-8 byte sequences cannot be escaped.');
-            }
+            throw_if(str_contains($value, "\x00"), 'Strings with null bytes cannot be escaped.', RuntimeException::class);
+            throw_if(\preg_match('//u', $value) === \false, 'Strings with invalid UTF-8 byte sequences cannot be escaped.', RuntimeException::class);
             return \sprintf("'%s'", esc_sql($value));
         }
     }

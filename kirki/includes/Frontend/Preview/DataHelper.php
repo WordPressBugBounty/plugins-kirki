@@ -7,6 +7,7 @@
 
 namespace Kirki\Frontend\Preview;
 
+use Kirki\App\Supports\Template;
 use Kirki\HelperFunctions;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -138,7 +139,7 @@ class DataHelper {
 		// TODO: we need to set $this->styles if available in interaction panel.
 		foreach ( $interactions as $key => &$value ) {
 			if ( $key === 'deviceAndClassList' && isset( $value['classList'] ) && $prefix ) {
-				$value['classList'] = HelperFunctions::add_prefix_to_class_name( $prefix, $value['classList'] );
+				$value['classList'] = Template::add_prefix_to_class_name($value['classList'], $prefix);
 			} elseif ( $key === 'elementAsTrigger' ) {
 				foreach ( $value as &$event ) {
 					foreach ( $event as &$preset_or_custom ) {
@@ -158,7 +159,7 @@ class DataHelper {
 								if ( isset( $action['data'][ $info_key ] ) ) {
 									$info = $action['data'][ $info_key ];
 									if ( isset( $info['classList'] ) && $prefix ) {
-										$info['classList'] = HelperFunctions::add_prefix_to_class_name( $prefix, $info['classList'] );
+										$info['classList'] = Template::add_prefix_to_class_name($info['classList'], $prefix);
 									}
 									$new_data[ $new_id . '____info' ] = $info;
 								}

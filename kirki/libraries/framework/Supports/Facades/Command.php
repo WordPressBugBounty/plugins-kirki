@@ -17,7 +17,7 @@ use Kirki\Framework\Facade;
  * Facade proxy for the CommandManager WP-CLI registration service.
  *
  * @method static void register(string $command_name, $callback)
- * @see    \Framework\Core\Console\CommandManager
+ * @see    \Kirki\Framework\Core\Console\CommandManager
  */
 class Command extends Facade
 {

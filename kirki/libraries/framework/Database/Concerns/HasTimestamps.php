@@ -47,7 +47,7 @@ trait HasTimestamps
     /**
      * Get the current timestamp for a model instance.
      *
-     * @return \Framework\Contracts\SomoyInterface The current timestamp
+     * @return \Kirki\Framework\Contracts\SomoyInterface The current timestamp
      *
      * @since 1.0.0
      */

@@ -14,8 +14,8 @@ class UserServiceProvider extends ServiceProvider
      */
     public function register()
     {
-        $this->app->singleton(\Kirki\Framework\Wordpress\User::class, function () {
-            return new User();
+        $this->app->bind(\Kirki\Framework\Wordpress\User::class, function ($app, $params) {
+            return new User($params['user_id'] ?? null);
         });
     }
 }

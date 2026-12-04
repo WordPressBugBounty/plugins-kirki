@@ -15,6 +15,7 @@ namespace Kirki\Framework\Http\Client;
 use Kirki\Framework\Collections\Collection;
 use UnexpectedValueException;
 use function Kirki\Framework\collection;
+use function Kirki\Framework\throw_unless;
 class MultipartStream
 {
     /**
@@ -85,9 +86,7 @@ class MultipartStream
     {
         $stream = collection();
         foreach ($data as $item) {
-            if (!\is_array($item)) {
-                throw new UnexpectedValueException('Invalid data format');
-            }
+            throw_unless(\is_array($item), 'Invalid data format', UnexpectedValueException::class);
             $stream->push($this->create_stream_item($item));
         }
         $stream->push("--{$this->boundary}--\r\n");
@@ -107,9 +106,7 @@ class MultipartStream
     protected function create_stream_item(array $item)
     {
         foreach (['contents', 'name'] as $key) {
-            if (!\array_key_exists($key, $item)) {
-                throw new UnexpectedValueException("Missing {$key} in item");
-            }
+            throw_unless(\array_key_exists($key, $item), "Missing {$key} in item", UnexpectedValueException::class);
         }
         $name = $item['name'];
         $contents = $item['contents'];

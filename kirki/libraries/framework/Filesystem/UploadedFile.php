@@ -19,6 +19,8 @@ use Kirki\Framework\Supports\Arr;
 use JsonSerializable;
 use function Kirki\Framework\Polyfill\str_starts_with;
 use function Kirki\Framework\message;
+use function Kirki\Framework\throw_anyway;
+use function Kirki\Framework\throw_unless;
 class UploadedFile extends File implements JsonSerializable
 {
     /**
@@ -222,21 +224,13 @@ class UploadedFile extends File implements JsonSerializable
     {
         if ($this->is_valid()) {
             $target = $this->get_target_file($directory, $name);
-            \set_error_handler(static function ($type, $msg) use(&$error) {
-                $error = $msg;
-            });
-            try {
-                $moved = \move_uploaded_file($this->getPathname(), $target);
-            } finally {
-                \restore_error_handler();
-            }
-            if (!$moved) {
-                throw new Exception(message('upload.move_failed', $this->getPathname(), $target, \strip_tags($error ?? '')));
-            }
-            @\chmod($target, 0666 & ~\umask());
+            $filesystem = Container::get_instance()->make(Filesystem::class);
+            $moved = $filesystem->move($this->getPathname(), $target);
+            throw_unless($moved, message('upload.move_failed', $this->getPathname(), $target), Exception::class);
+            $filesystem->chmod($target, 0666 & ~\umask());
             return $target;
         }
-        throw new Exception($this->get_error_message());
+        throw_anyway($this->get_error_message());
     }
     /**
      * Get the error message of the uploaded file.

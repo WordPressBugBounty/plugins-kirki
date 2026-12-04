@@ -10,9 +10,12 @@ if (! defined('ABSPATH')) {
 	exit;
 }
 
-use Kirki\HelperFunctions;
+use Kirki\App\Supports\PageUrl;
+use Kirki\App\Utils\PostUtil;
 
-$load_iframe_url = HelperFunctions::get_post_url_arr_from_post_id(HelperFunctions::get_post_id_if_possible_from_url(), array('iframe_url' => true))['iframe_url'];
+$post_id_from_url = PostUtil::get_post_id_from_url();
+
+$load_iframe_url = PageUrl::create($post_id_from_url)->get_iframe_url();
 ?>
 <!DOCTYPE html>
 <html <?php language_attributes(); ?>>
@@ -21,7 +24,7 @@ $load_iframe_url = HelperFunctions::get_post_url_arr_from_post_id(HelperFunction
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 	<title>
-		<?php echo esc_html_e('Kirki', 'kirki') . ' | ' . esc_html(get_the_title(HelperFunctions::get_post_id_if_possible_from_url())); ?>
+		<?php echo esc_html__('Kirki', 'kirki') . ' | ' . esc_html(get_the_title($post_id_from_url)); ?>
 	</title>
 	<?php wp_head(); ?>
 </head>

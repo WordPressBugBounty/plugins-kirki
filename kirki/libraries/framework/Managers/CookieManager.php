@@ -16,6 +16,7 @@ use Kirki\Framework\Http\Cookie;
 use InvalidArgumentException;
 use function Kirki\Framework\app;
 use function Kirki\Framework\config;
+use function Kirki\Framework\throw_if;
 class CookieManager
 {
     /**
@@ -130,9 +131,7 @@ class CookieManager
      */
     public function queue(...$parameters)
     {
-        if (empty($parameters)) {
-            throw new InvalidArgumentException('A cookie instance or a cookie name is required to queue a cookie.');
-        }
+        throw_if(empty($parameters), 'A cookie instance or a cookie name is required to queue a cookie.', InvalidArgumentException::class);
         $cookie = $parameters[0] instanceof Cookie ? $parameters[0] : $this->make(...$parameters);
         $this->queued[$cookie->get_name()][$cookie->get_path()] = $cookie;
     }

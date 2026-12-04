@@ -11,14 +11,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-use Kirki\Ajax\Symbol;
 use Kirki\Frontend\Preview\ExceptionalElements;
-use Kirki\Ajax\UserData;
-use Kirki\Ajax\WpAdmin;
 use Kirki\API\ContentManager\ContentManagerHelper;
+use Kirki\App\Supports\ContentManager as ContentManagerSupport;
+use Kirki\App\Supports\Facades\GlobalData;
+use Kirki\App\Supports\Facades\Page;
+use Kirki\App\Supports\Session;
+use Kirki\App\Supports\Template;
+use Kirki\App\Utils\PostUtil;
 use Kirki\HelperFunctions;
-
-use function Kirki\Framework\dd;
 
 /**
  * Preview class
@@ -294,7 +295,7 @@ class Preview extends ExceptionalElements {
 		}
 		$this->data         = $data;
 		$this->style_blocks = $style_blocks;
-		$this->view_ports   = UserData::get_view_port_list();
+		$this->view_ports   = GlobalData::get_view_port_list();
 		if ( $symbol_id ) {
 			$this->symbol_id = $symbol_id;
 		}
@@ -823,7 +824,7 @@ class Preview extends ExceptionalElements {
 	 * @return string
 	 */
 	public static function getBodyCustomCode() {
-		$post_id     = HelperFunctions::get_post_id_if_possible_from_url();
+		$post_id     = PostUtil::get_post_id_from_url();
 		$custom_code = get_post_meta( $post_id, KIRKI_PAGE_CUSTOM_CODE, true );
 		$code        = "<div data-kirki-code='custom-code'>";
 
@@ -840,7 +841,7 @@ class Preview extends ExceptionalElements {
 	 * @return string
 	 */
 	public static function getHeadCustomCode() {
-		$post_id     = HelperFunctions::get_post_id_if_possible_from_url();
+		$post_id     = PostUtil::get_post_id_from_url();
 		$custom_code = get_post_meta( $post_id, KIRKI_PAGE_CUSTOM_CODE, true );
 		$code        = '';
 		if ( isset( $custom_code['head'], $custom_code['head']['value'] ) ) {
@@ -873,14 +874,14 @@ class Preview extends ExceptionalElements {
 
 	private static function generateSingleVariableModeCssCode($mode_type,$key = 'global', $selector = ':root', $mode=false, $style_tag = true){
 		$k = "$key-$selector-$mode";
-		$variables = UserData::get_kirki_variable_data();
+		$variables = GlobalData::get_variable_data();
 
 		if ( ! $mode || $mode === 'inherit' ) {
 				$mode = 'default';
 		}
 
 		$s = $style_tag ? "<style id='kirki-variables-" . $key . "'>".$selector."{" : $selector."{";
-		$view_ports     = UserData::get_view_port_list();
+		$view_ports     = GlobalData::get_view_port_list();
 
 		$text_style_css = "";
 
@@ -1081,7 +1082,7 @@ class Preview extends ExceptionalElements {
 	 * @return string
 	 */
 	public static function getSeoMetaTags( $post_id = null ) {
-		$post_id      = $post_id ? $post_id : HelperFunctions::get_post_id_if_possible_from_url();
+		$post_id      = $post_id ? $post_id : PostUtil::get_post_id_from_url();
 		$seo_settings = false;
 
 		// get set settings from template if current page is kirki template
@@ -1108,12 +1109,33 @@ class Preview extends ExceptionalElements {
 			$meta_tags    .= self::getMeta( 'description', $seo_meta_desc );
 		}
 
-		if ( $seo_settings && $seo_settings['openGraph'] && $seo_settings['openGraph']['openGraphImage'] && $seo_settings['openGraph']['openGraphImage']['value'] ) {
-			$seo_open_graph_image = self::getSeoValue( $post_id, $seo_settings['openGraph']['openGraphImage']['value'] );
+		if ( $seo_settings && ! empty( $seo_settings['openGraph'] ) ) {
+			$og_image_type        = isset( $seo_settings['openGraph']['openGraphImageType']['value'] ) ? $seo_settings['openGraph']['openGraphImageType']['value'] : 'media_manager';
+			$seo_open_graph_image = '';
 
-			$meta_tags .= self::getMeta( 'og:image', $seo_open_graph_image );
-			$meta_tags .= self::getMeta( 'twitter:card', 'summary_large_image' );
-			$meta_tags .= self::getMeta( 'twitter:image', $seo_open_graph_image );
+			if ( is_string( $og_image_type ) && '' !== $og_image_type && ! in_array( $og_image_type, array( 'media_manager', 'featured_image' ), true ) ) {
+				// Content manager image field: the cover image type is the field ID, and the image comes from the current item.
+				// No item (no post) means no image, rather than PHP warnings from getSeoValue().
+				if ( $post_id && get_post( $post_id ) ) {
+					$seo_open_graph_image = self::getSeoValue(
+						$post_id,
+						array(
+							array(
+								'type'  => KIRKI_CONTENT_MANAGER_PREFIX . '_field',
+								'value' => $og_image_type,
+							),
+						)
+					);
+				}
+			} elseif ( ! empty( $seo_settings['openGraph']['openGraphImage']['value'] ) ) {
+				$seo_open_graph_image = self::getSeoValue( $post_id, $seo_settings['openGraph']['openGraphImage']['value'] );
+			}
+
+			if ( $seo_open_graph_image ) {
+				$meta_tags .= self::getMeta( 'og:image', $seo_open_graph_image );
+				$meta_tags .= self::getMeta( 'twitter:card', 'summary_large_image' );
+				$meta_tags .= self::getMeta( 'twitter:image', $seo_open_graph_image );
+			}
 		}
 
 		if ( $seo_settings && $seo_settings['openGraph'] && $seo_settings['openGraph']['openGraphTitle'] ) {
@@ -1218,16 +1240,17 @@ class Preview extends ExceptionalElements {
 						$dynamic_value .= isset( $post->$option_value ) ? $post->$option_value : '';
 					}
 				} elseif ( $option_type === KIRKI_CONTENT_MANAGER_PREFIX . '_field' ) {
-					$meta_key = ContentManagerHelper::get_child_post_meta_key_using_field_id( $post->post_parent, $option_value );
+					$meta_key = ContentManagerSupport::get_child_post_meta_key_using_field_id( $post->post_parent, $option_value );
 
 					$post_meta_value = get_post_meta( $post->ID, $meta_key, true );
 
 					// for image field
-					if ( $post_meta_value && isset( $post_meta_value['url'] ) ) {
-						$post_meta_value = $post_meta_value['url'];
+					if ( is_array( $post_meta_value ) ) {
+						$post_meta_value = isset( $post_meta_value['url'] ) ? $post_meta_value['url'] : '';
 					}
 
-					$dynamic_value .= wp_strip_all_tags( $post_meta_value );
+					// Only text goes through wp_strip_all_tags(): before WordPress 6.2 an array there is a fatal error on PHP 8.
+					$dynamic_value .= is_scalar( $post_meta_value ) ? wp_strip_all_tags( (string) $post_meta_value ) : '';
 				} elseif ( $option_type === 'featured_image' ) {
 					$dynamic_value .= get_the_post_thumbnail_url( $post->ID );
 				} elseif ( $option_type === 'user' ) {
@@ -1300,7 +1323,7 @@ class Preview extends ExceptionalElements {
 	private function getSelectorFromBlock( $block ) {
 		$selector = '';
 		if ( isset( $block['type'] ) && $block['type'] === 'class' ) {
-			$block['name'] = HelperFunctions::add_prefix_to_class_name( $this->prefix, $block['name'] );
+			$block['name'] = Template::add_prefix_to_class_name($block['name'], $this->prefix);
 			if ( is_array( $block['name'] ) ) {
 				$selector = '.' . str_replace( ' ', '.', $this->makeClassStringFromArray( $block['name'] ) );
 			} else {
@@ -1408,7 +1431,7 @@ class Preview extends ExceptionalElements {
 				$element['name'] === 'radio-group'
 			) {
 				$parent_form_id = $options['form']['id'] ?? '';
-				$session_data   = HelperFunctions::get_session_data( $parent_form_id );
+				$session_data   = Session::get( $parent_form_id );
 
 				$type              = $element['properties']['attributes']['type'] ?? '';
 				$others_attributes = array();
@@ -1441,13 +1464,13 @@ class Preview extends ExceptionalElements {
 						);
 					}
 
-					HelperFunctions::set_session_data( $parent_form_id, $session_data );
+					Session::put( $parent_form_id, $session_data );
 				}
 			}
 			if ( $element['name'] === 'form' ) {
 				$this->forms[ $id ] = array_merge( $properties['form'], $properties['attributes'] );
 				$this->check_popup_inside_form( $properties['form'] );
-				HelperFunctions::set_session_data( $id, array_merge( array( 'id' => $id ), $this->forms[ $id ] ) );
+				Session::put( $id, array_merge( array( 'id' => $id ), $this->forms[ $id ] ) );
 			}
 
 			if ( $element['name'] === 'button' ) {
@@ -1464,7 +1487,7 @@ class Preview extends ExceptionalElements {
 				}
 
 				$parent_form_id = $options['form']['id'] ?? '';
-				$session_data = HelperFunctions::get_session_data($parent_form_id);
+				$session_data = Session::get($parent_form_id);
 
 				$version = $properties['recaptcha']['GRC_version'];
 				$grc_site_key = $properties['recaptcha']['GRC_site_key'];
@@ -1480,7 +1503,7 @@ class Preview extends ExceptionalElements {
 						'GRC_secret_key' => $properties['recaptcha']['GRC_secret_key'],
 					);
 
-					HelperFunctions::set_session_data($parent_form_id, $session_data);
+					Session::put($parent_form_id, $session_data);
 				}
 			}
 		}
@@ -1683,9 +1706,9 @@ class Preview extends ExceptionalElements {
 					if ( $this_block ) {
 						$class_names = array();
 						if ( is_array( $this_block['name'] ) ) {
-							$class_names = HelperFunctions::add_prefix_to_class_name( $this->prefix, $this_block['name'] );
+							$class_names = Template::add_prefix_to_class_name($this_block['name'], $this->prefix);
 						} else {
-							$class_names[] = HelperFunctions::add_prefix_to_class_name( $this->prefix, $this_block['name'] );
+							$class_names[] = Template::add_prefix_to_class_name($this_block['name'], $this->prefix);
 						}
 						$interactionData['deviceAndClassList']['classList'] = $class_names;
 						$this->add_to_only_used_style_blocks( $this_block );
@@ -1718,9 +1741,9 @@ class Preview extends ExceptionalElements {
 
 												$class_names = array();
 												if ( is_array( $this_block['name'] ) ) {
-													$class_names = HelperFunctions::add_prefix_to_class_name( $this->prefix, $this_block['name'] );
+													$class_names = Template::add_prefix_to_class_name($this_block['name'], $this->prefix);
 												} else {
-													$class_names[] = HelperFunctions::add_prefix_to_class_name( $this->prefix, $this_block['name'] );
+													$class_names[] = Template::add_prefix_to_class_name($this_block['name'], $this->prefix);
 												}
 
 												$animation['end']['className']['name'] = $class_names;
@@ -1747,9 +1770,9 @@ class Preview extends ExceptionalElements {
 
 											$class_names = array();
 											if ( is_array( $this_block['name'] ) ) {
-												$class_names = HelperFunctions::add_prefix_to_class_name( $this->prefix, $this_block['name'] );
+												$class_names = Template::add_prefix_to_class_name($this_block['name'], $this->prefix);
 											} else {
-												$class_names[] = HelperFunctions::add_prefix_to_class_name( $this->prefix, $this_block['name'] );
+												$class_names[] = Template::add_prefix_to_class_name($this_block['name'], $this->prefix);
 											}
 
 											$single_res_value['data'][ $ele_id . '____info' ]['classList'] = $class_names;
@@ -2580,7 +2603,7 @@ class Preview extends ExceptionalElements {
 			}
 		}
 
-		$currentId       = HelperFunctions::get_post_id_if_possible_from_url();
+		$currentId       = PostUtil::get_post_id_from_url();
 		$home_page_id    = get_option( 'page_on_front' );
 		$current_term_id = HelperFunctions::get_term_id_if_possible_from_url();
 		$current_url     = strtok( home_url( add_query_arg( null, null ) ), '?' );
@@ -2815,10 +2838,10 @@ class Preview extends ExceptionalElements {
 				$this->add_to_only_used_style_blocks( $s_block );
 				$c_name = $s_block['name'];
 				if ( is_array( $c_name ) ) {
-					$c_name      = HelperFunctions::add_prefix_to_class_name( $this->prefix, $c_name );
+					$c_name      = Template::add_prefix_to_class_name($c_name, $this->prefix);
 					$class_array = array_merge( $class_array, $c_name );
 				} else {
-					$class_array[] = HelperFunctions::add_prefix_to_class_name( $this->prefix, $c_name );
+					$class_array[] = Template::add_prefix_to_class_name($c_name, $this->prefix);
 				}
 			}
 		}
@@ -2852,7 +2875,7 @@ class Preview extends ExceptionalElements {
 		$arr = array_unique( $arr );
 		$arr = array_map(
 			function ( $c ) {
-				return HelperFunctions::get_class_name_from_string( $c );
+				return Page::normalize_style_block_name( $c );
 			},
 			$arr
 		);

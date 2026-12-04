@@ -13,6 +13,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 use Kirki\HelperFunctions;
 
+use function Kirki\Framework\user;
+
 /**
  * Collection API Class
  */
@@ -104,7 +106,7 @@ class Collection {
 		}
 
 		// Read-only viewers (preview-token link, view access) get only what the public site shows.
-		$is_read_only = ! HelperFunctions::user_has_post_edit_access();
+		$is_read_only = ! user()->has_edit_access();
 
 		$args = array(
 			'name'                => $name,

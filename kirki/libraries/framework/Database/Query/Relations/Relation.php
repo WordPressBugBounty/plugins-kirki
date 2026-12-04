@@ -19,6 +19,7 @@ use Kirki\Framework\Database\Query\Expression;
 use Kirki\Framework\Database\Query\Model;
 use Kirki\Framework\Database\Query\QueryBuilder;
 use Kirki\Framework\Collections\Collection as BaseCollection;
+use function Kirki\Framework\throw_if;
 abstract class Relation
 {
     /**
@@ -487,9 +488,7 @@ abstract class Relation
      */
     public function __call($method, $parameters)
     {
-        if (!\method_exists($this->query, $method)) {
-            throw new BadMethodCallException(\sprintf('Method %s::%s does not exist.', QueryBuilder::class, esc_html($method)));
-        }
+        throw_if(!\method_exists($this->query, $method), \sprintf('Method %s::%s does not exist.', QueryBuilder::class, esc_html($method)), BadMethodCallException::class);
         return $this->query->{$method}(...$parameters);
     }
 }

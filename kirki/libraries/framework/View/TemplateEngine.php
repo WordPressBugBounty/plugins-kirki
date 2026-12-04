@@ -11,8 +11,10 @@
 namespace Kirki\Framework\View;
 
 \defined('ABSPATH') || exit;
+use Kirki\Framework\Wordpress\FilterHook;
 use RuntimeException;
 use function Kirki\Framework\app;
+use function Kirki\Framework\throw_if;
 class TemplateEngine
 {
     /**
@@ -67,24 +69,27 @@ class TemplateEngine
     /**
      * Render a view template to a string.
      *
-     * @param string $view The view name in dot notation.
-     * @param array $data The data to pass to the view.
-     * @param bool $layout Whether to wrap with theme header/footer.
+     * @param string      $view   The view name in dot notation.
+     * @param array       $data   The data to pass to the view.
+     * @param bool|string $layout Layout mode: true for theme wrapping,
+     *                            false for no wrapping, or a master
+     *                            layout template name.
      *
      * @return string
      *
      * @since 1.0.0
      */
-    public function render(string $view, array $data = [], bool $layout = \true)
+    public function render(string $view, array $data = [], $layout = \true)
     {
         $path = $this->resolve_path($view);
-        if ($path === '') {
-            throw new RuntimeException(\sprintf('View [%s] not found.', $view));
-        }
+        throw_if($path === '', \sprintf('View [%s] not found.', $view), RuntimeException::class);
         $merged = \array_merge($this->shared, $data);
         $context = app(ViewContext::class);
         $context->push(['template' => $view, 'route_name' => '', 'resolved_path' => $path, 'data' => $merged]);
         try {
+            if (\is_string($layout)) {
+                return $this->render_with_master_layout($path, $layout);
+            }
             $content = $this->render_file($path);
             if (!$layout) {
                 return $content;
@@ -93,6 +98,37 @@ class TemplateEngine
         } finally {
             $context->pop();
         }
+    }
+    /**
+     * Render a child template within a master layout.
+     *
+     * The child template is executed first, populating sections via
+     * SectionManager. Then the master layout is rendered, yielding
+     * those sections with render_section().
+     *
+     * @param string $child_path  Absolute path to the child template.
+     * @param string $master_view Master layout template name in dot notation.
+     *
+     * @return string
+     *
+     * @throws RuntimeException When the master layout cannot be resolved.
+     *
+     * @since 2.2.0
+     */
+    protected function render_with_master_layout(string $child_path, string $master_view)
+    {
+        $master_path = $this->resolve_path($master_view);
+        throw_if($master_path === '', \sprintf('Master layout [%s] not found.', $master_view), RuntimeException::class);
+        $sections = app(SectionManager::class);
+        $sections->clear();
+        // Render the child template – its start_section() / end_section()
+        // calls populate the SectionManager.
+        $this->render_file($child_path);
+        // Render the master layout, which calls render_section() to yield
+        // the captured sections.
+        $output = $this->render_file($master_path);
+        $sections->clear();
+        return $output;
     }
     /**
      * Resolve a view name to an absolute file path.
@@ -109,7 +145,7 @@ class TemplateEngine
         if (\function_exists('locate_template')) {
             $theme_path = locate_template('views/' . $relative);
             if ($theme_path !== '') {
-                return apply_filters('framework/view/path', $theme_path, $view);
+                return FilterHook::apply(app()->prefix() . 'view_path', $theme_path, $view);
             }
         }
         $base_path = app()->view_path();
@@ -117,12 +153,12 @@ class TemplateEngine
         $resolved = \realpath($candidate);
         $base_real = \realpath($base_path);
         if ($resolved === \false || $base_real === \false || \strpos($resolved, $base_real) !== 0) {
-            return apply_filters('framework/view/path', '', $view);
+            return FilterHook::apply(app()->prefix() . 'view_path', '', $view);
         }
         if (!\is_file($resolved) || !\is_readable($resolved)) {
-            return apply_filters('framework/view/path', '', $view);
+            return FilterHook::apply(app()->prefix() . 'view_path', '', $view);
         }
-        return apply_filters('framework/view/path', $resolved, $view);
+        return FilterHook::apply(app()->prefix() . 'view_path', $resolved, $view);
     }
     /**
      * Normalize a template name into a relative path without extension.
@@ -261,9 +297,7 @@ class TemplateEngine
     public function include(string $view, array $data = [], bool $once = \true)
     {
         $path = $this->resolve_path($view);
-        if ($path === '') {
-            throw new RuntimeException(\sprintf('View [%s] not found.', $view));
-        }
+        throw_if($path === '', \sprintf('View [%s] not found.', $view), RuntimeException::class);
         $merged = \array_merge($this->shared, $data);
         $context = app(ViewContext::class);
         $context->push(['template' => $view, 'route_name' => '', 'resolved_path' => $path, 'data' => $merged]);

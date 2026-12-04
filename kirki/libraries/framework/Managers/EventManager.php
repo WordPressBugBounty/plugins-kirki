@@ -16,6 +16,7 @@ use Closure;
 use Kirki\Framework\Listener;
 use InvalidArgumentException;
 use function Kirki\Framework\config_path;
+use function Kirki\Framework\throw_unless;
 class EventManager
 {
     /**
@@ -66,9 +67,7 @@ class EventManager
      */
     public function dispatch($event)
     {
-        if (!\is_object($event)) {
-            throw new InvalidArgumentException(\sprintf('The event must be an object, got [%s]', \gettype($event)));
-        }
+        throw_unless(\is_object($event), \sprintf('The event must be an object, got [%s]', \gettype($event)), InvalidArgumentException::class);
         $event_class = \get_class($event);
         if (!isset($this->listeners[$event_class])) {
             return [];
@@ -79,6 +78,22 @@ class EventManager
             $response[] = $this->resolve($listener, $event);
         }
         return $response;
+    }
+    /**
+     * Determine whether any listener is registered for the given event.
+     *
+     * Lets a caller skip building an event object that nothing would receive, which matters on
+     * paths that dispatch often enough for the allocation itself to be the cost.
+     *
+     * @param string $event_class The fully qualified event class name.
+     *
+     * @return bool
+     *
+     * @since 1.0.0
+     */
+    public function has_listeners(string $event_class)
+    {
+        return !empty($this->listeners[$event_class]);
     }
     /**
      * Dispatch the event if the boolean is true.
@@ -126,9 +141,7 @@ class EventManager
      */
     protected function resolve($listener, $event)
     {
-        if (!\is_subclass_of($listener, Listener::class)) {
-            throw new InvalidArgumentException(\sprintf('The listener [%s] must be a subclass of [%s]', Listener::class));
-        }
+        throw_unless(\is_subclass_of($listener, Listener::class), \sprintf('The listener [%s] must be a subclass of [%s]', $listener, Listener::class), InvalidArgumentException::class);
         return (new $listener())->handle($event);
     }
 }

@@ -10,6 +10,8 @@ namespace Kirki\Ajax;
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
+
+use Kirki\App\Supports\EditorPreview;
 use Kirki\HelperFunctions;
 
 
@@ -215,7 +217,7 @@ class WpAdmin {
 		if ( $inernal ) {
 			return $data;
 		} else {
-			if ( HelperFunctions::is_api_call_from_editor_preview() ) {
+			if ( EditorPreview::has_valid_token() ) {
 				wp_send_json( array( 'license_key' => $data['license_key'] ) );
 			}
 			wp_send_json( $data );

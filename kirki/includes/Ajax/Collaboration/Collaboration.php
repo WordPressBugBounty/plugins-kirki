@@ -15,90 +15,12 @@ use Kirki\App\DTO\Collaboration\CreateCollaborationDTO;
 use Kirki\App\Services\CollaborationService;
 use Kirki\HelperFunctions;
 
+use function Kirki\Framework\app;
+
 /**
  * Collaboration class for running and getting the collaboration process.
  */
 class Collaboration {
-
-	/**
-	 * This method will trigger from builder ajax actions.
-	 * This method will save all type and action related data inside data column.
-	 *
-	 * @return void wp_send_json
-	 * @deprecated
-	 * @see Kirki\App\Services\CollaborationService::save_actions()
-	 */
-	public static function save_actions() {
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$data = isset( $_POST['data'] ) ? $_POST['data'] : null;
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended
-		$session_id = HelperFunctions::sanitize_text( isset( $_POST['session_id'] ) ? sanitize_text_field( wp_unslash( $_POST['session_id'] ) ) : '' );
-		if ( empty( $data ) ) {
-			wp_send_json_error( array( 'message' => 'No data received' ) );
-		}
-		// Decode the JSON data
-		$data = json_decode( stripslashes( $data ), true );
-
-		$results = array();
-
-		// Handle both single action and batch of actions
-		if ( isset( $data[0] ) && is_array( $data[0] ) ) {
-			// Batch mode
-			foreach ( $data as $item ) {
-				$parent    = isset( $item['parent'] ) ? $item['parent'] : '';
-				$parent_id = isset( $item['parent_id'] ) ? $item['parent_id'] : '';
-				$action    = isset( $item['action'] ) ? $item['action'] : '';
-				$status    = 1;
-
-				$result = self::save_action_to_db( $parent, $parent_id, $action, $status, $session_id );
-				if ( $result ) {
-					$results[] = $result;
-				}
-			}
-		} else {
-			// Single action (backward compatible)
-			$parent    = isset( $data['parent'] ) ? $data['parent'] : '';
-			$parent_id = isset( $data['parent_id'] ) ? $data['parent_id'] : '';
-			$action    = isset( $data['action'] ) ? $data['action'] : '';
-			$status    = 1;
-
-			$result = self::save_action_to_db( $parent, $parent_id, $action, $status, $session_id );
-			if ( $result ) {
-				$results[] = $result;
-			}
-		}
-
-		wp_send_json_success( $results );
-	}
-
-
-	/**
-	 * Save action to db function will save a event if more than one people connected.
-	 *
-	 * @param string $parent post | styleblock for now.
-	 * @param string $parent_id post id or 0 if global data.
-	 * @param array  $data total event data.
-	 * @param int    $status event status.
-	 *
-	 * @return bool,array if success.
-	 * 
-	 * @deprecated
-	 * @see Kirki\App\Services\CollaborationService::save_action()
-	 */
-	public static function save_action_to_db( $parent, $parent_id, $data, $status = 1, $session_id = '', $cleanup = true ) {
-		return ( new CollaborationService() )->save_action(
-			CreateCollaborationDTO::from_array(
-				array(
-					'session_id' => $session_id,
-					'parent'     => $parent,
-					'parent_id'  => (int) $parent_id,
-					'data'       => $data,
-					'status'     => (int) $status,
-				)
-			),
-			$cleanup
-		);
-	}
 
 	/**
 	 * Send action is The main eventsouce function.
@@ -110,7 +32,7 @@ class Collaboration {
 		self::save_connection_data();
 		$sender = new Sender();
 		$sender->start();
-		self::clean_disconnected_rows();
+		( new CollaborationService() )->clean_disconnected_rows();
 		exit();
 	}
 
@@ -161,7 +83,18 @@ class Collaboration {
 				'type'    => 'COLLABORATION_ADD_CONNECTION',
 				'payload' => array( 'data' => $this_connection ),
 			);
-			self::save_action_to_db( 'post', $post_id, $data, 1, $session_id );
+
+			app(CollaborationService::class)->save_action(
+				CreateCollaborationDTO::from_array(
+					array(
+						'session_id' => $session_id,
+						'parent'     => 'post',
+						'parent_id'  => (int) $post_id,
+						'data'       => $data,
+						'status'     => 1,
+					)
+				)
+			);
 
 			return $this_connection;
 		}
@@ -207,20 +140,6 @@ class Collaboration {
 		return false;
 	}
 
-	/**
-	 * Get all connected rows.
-	 * first clean disconnected rows then get only recent connected rows.
-	 *
-	 * @param bool $cleanup if true will clean disconnected rows.
-	 * @return array
-	 * 
-	 * @deprecated
-	 * @see Kirki\App\Services\CollaborationService::get_all_connected_rows()
-	 */
-	public static function get_all_connected_rows( $cleanup = true ) {
-		return ( new CollaborationService() )->get_all_connected_rows( $cleanup );
-	}
-
 	public static function get_connected_collaboration_users_list( $post_id ) {
 		global $wpdb;
 		$query = $wpdb->prepare(
@@ -241,18 +160,6 @@ class Collaboration {
 		$connection->user_name = get_the_author_meta( 'display_name', $connection->user_id );
 		$connection->user_avatar = get_avatar_url( $connection->user_id );
 		return $connection;
-	}
-
-	/**
-	 * Clean disconnected rows if inactive less then 50 seconds.
-	 *
-	 * @return void
-	 * 
-	 * @deprecated
-	 * @see Kirki\App\Services\CollaborationService::clean_disconnected_rows()
-	 */
-	public static function clean_disconnected_rows() {
-		return ( new CollaborationService() )->clean_disconnected_rows();
 	}
 
 	/**
@@ -281,7 +188,17 @@ class Collaboration {
 				'payload' => array( 'session_id' => $session_id ),
 			);
 
-			self::save_action_to_db( 'post', $post_id, $data, 1, $session_id );
+			app(CollaborationService::class)->save_action(
+				CreateCollaborationDTO::from_array(
+					array(
+						'session_id' => $session_id,
+						'parent'     => 'post',
+						'parent_id'  => (int) $post_id,
+						'data'       => $data,
+						'status'     => 1,
+					)
+				)
+			);
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching

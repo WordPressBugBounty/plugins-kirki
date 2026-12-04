@@ -14,6 +14,7 @@ namespace Kirki\Framework\Http\Concerns;
 \defined('ABSPATH') || exit;
 use Kirki\Framework\Collections\Collection;
 use Kirki\Framework\Filesystem\UploadedFile;
+use Kirki\Framework\Http\Superglobals;
 use SplFileInfo;
 use function Kirki\Framework\deep_get;
 trait InteractsWithFiles
@@ -60,8 +61,7 @@ trait InteractsWithFiles
      */
     protected function load_files_from_global()
     {
-        // phpcs:ignore Framework.NamingConventions.SnakeCaseVariable.NotSnakeCase
-        $files = $_FILES ?? [];
+        $files = Superglobals::files();
         $keys = \array_keys($files);
         $files = \array_map(function ($file) {
             if (isset($file['name']) && \is_array($file['name'])) {

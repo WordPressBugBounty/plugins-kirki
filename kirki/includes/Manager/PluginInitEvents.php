@@ -14,6 +14,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 use Kirki\Ajax\Media;
 use Kirki\Ajax\Page;
 use Kirki\Ajax\WpAdmin;
+use Kirki\App\Supports\Canvas;
+use Kirki\App\Utils\PostUtil;
 use Kirki\Frontend\Preview\Preview;
 use Kirki\HelperFunctions;
 
@@ -64,7 +66,7 @@ class PluginInitEvents {
 	 * @return array Modified title parts array.
 	 */
 	public function change_document_title( $title_parts_array ) {
-		$post_id = HelperFunctions::get_post_id_if_possible_from_url();
+		$post_id = PostUtil::get_post_id_from_url();
 
 		$context = HelperFunctions::get_current_page_context();
 		if ( $context && isset( $context['type'] ) ) {
@@ -195,7 +197,7 @@ class PluginInitEvents {
 	 * @return array  $templates  The modified list of page templates.
 	 */
 	public function add_page_template_to_dropdown( $templates ) {
-		$templates[ HelperFunctions::get_kirki_full_canvas_template_path() ] = 'Kirki Full Canvas';
+		$templates[ Canvas::get_full_canvas_template_path() ] = 'Kirki Full Canvas';
 		return $templates;
 	}
 }

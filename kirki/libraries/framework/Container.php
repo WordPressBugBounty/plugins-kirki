@@ -13,13 +13,14 @@ namespace Kirki\Framework;
 
 \defined('ABSPATH') || exit;
 use Closure;
-use Exception;
 use ReflectionClass;
 use ReflectionParameter;
 use TInstance;
 use Kirki\Framework\Contracts\Container as ContainerContract;
 use LogicException;
 use ReflectionNamedType;
+use function Kirki\Framework\throw_anyway;
+use function Kirki\Framework\throw_if;
 class Container implements ContainerContract
 {
     /**
@@ -165,9 +166,7 @@ class Container implements ContainerContract
      */
     public function alias(string $alias, string $abstract)
     {
-        if ($alias === $abstract) {
-            throw new LogicException(\sprintf('[%s] is aliased to itself.', $abstract));
-        }
+        throw_if($alias === $abstract, \sprintf('[%s] is aliased to itself.', $abstract), LogicException::class);
         $this->aliases[$alias] = $abstract;
     }
     /**
@@ -291,14 +290,12 @@ class Container implements ContainerContract
         // Check for circular dependencies
         if ($this->resolved($class)) {
             $chain = \implode(' → ', $this->resolved) . " → {$class}";
-            throw new Exception(\sprintf('Circular dependency detected: %s', $chain));
+            throw_anyway(\sprintf('Circular dependency detected: %s', $chain));
         }
         $this->resolved[] = $class;
         try {
             $reflector = new ReflectionClass($class);
-            if (!$reflector->isInstantiable()) {
-                throw new Exception(\sprintf('Class "%s" is not instantiable.', $class));
-            }
+            throw_if(!$reflector->isInstantiable(), \sprintf('Class "%s" is not instantiable.', $class));
             $constructor = $reflector->getConstructor();
             if (!$constructor) {
                 return new $class();
@@ -356,7 +353,7 @@ class Container implements ContainerContract
         if ($parameter->isDefaultValueAvailable()) {
             return $parameter->getDefaultValue();
         }
-        throw new Exception(\sprintf('Unable to resolve primitive parameter "%s" in class "%s".', $param_name, $parameter->getDeclaringClass()->getName()));
+        throw_anyway(\sprintf('Unable to resolve primitive parameter "%s" in class "%s".', $param_name, $parameter->getDeclaringClass()->getName()));
     }
     /**
      * Get the alias for a service.

@@ -17,7 +17,7 @@ interface Exportable
     /**
      * Export data as an DTO instance.
      *
-     * @return \Framework\DTO|mixed
+     * @return \Kirki\Framework\DTO|mixed
      *
      * @since 1.0.0
      */

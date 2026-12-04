@@ -8,15 +8,10 @@
 
 namespace Kirki;
 
-use Kirki\API\ContentManager\ContentManagerRest;
-
 if (!defined('ABSPATH')) {
 	exit; // Exit if accessed directly.
 }
 
-// use Kirki\API\ContentManager\ContentManagerRest; // Deprecated: routes now handled by Kirki\App\Http\Controllers\Api\CollectionController
-use Kirki\API\KirkiComments\KirkiCommentsRest;
-use Kirki\API\Media;
 use Kirki\API\Frontend\FrontendApi;
 
 /**
@@ -24,8 +19,6 @@ use Kirki\API\Frontend\FrontendApi;
  */
 class API
 {
-
-
 
 	/**
 	 * Initialize the class
@@ -45,21 +38,6 @@ class API
 	 */
 	public function register_api()
 	{
-		// @todo: remove media from here
-		// Media apis.
-		// $media = new Media();
-		// $media->register_routes();
-
-		// @todo: remove them later
-		// ContentManagerRest routes are now registered via routes/api.php
-		// through the new framework (CollectionController + CollectionItemController).
-		// $content_manager = new ContentManagerRest();
-		// $content_manager->register_routes();
-
-		// @todo: remove them later
-		// $kirki_comments = new KirkiCommentsRest();
-		// $kirki_comments->register_routes();
-
 		FrontendApi::register();
 	}
 

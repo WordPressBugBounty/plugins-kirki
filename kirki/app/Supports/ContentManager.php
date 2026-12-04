@@ -38,6 +38,25 @@ class ContentManager
     }
 
     /**
+     * Get a collection's custom field definitions keyed by field id.
+     *
+     * @param int|string|null $collection_id Loosely typed on purpose: legacy callers pass request/post values.
+     * @return array<string, array>
+     */
+    public static function get_custom_fields_keyed($collection_id)
+    {
+        $keyed = [];
+
+        foreach (static::get_available_custom_fields((int) $collection_id) as $field) {
+            if (is_array($field) && isset($field['id'])) {
+                $keyed[$field['id']] = $field;
+            }
+        }
+
+        return $keyed;
+    }
+
+    /**
      * Validate a post slug against reserved words and WordPress rules.
      *
      * @param int    $post_id

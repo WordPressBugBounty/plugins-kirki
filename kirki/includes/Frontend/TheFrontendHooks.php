@@ -11,7 +11,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-use Kirki\Ajax\Page;
+use Kirki\App\Supports\Facades\Page as PageFacade;
+use Kirki\App\Supports\PageUrl;
+use Kirki\App\Utils\PostUtil;
 use Kirki\Frontend\Preview\Preview;
 use Kirki\HelperFunctions;
 
@@ -106,8 +108,8 @@ class TheFrontendHooks {
 	}
 
 	private function load_variables(){
-		$variable_post_id = HelperFunctions::get_post_id_if_possible_from_url();
-		$variable_mode = Page::get_variable_mode($variable_post_id);
+		$variable_post_id = PostUtil::get_post_id_from_url();
+		$variable_mode = PageFacade::get_variable_mode($variable_post_id);
 		$variable_css = Preview::getVariableCssCode('global', ':root', $variable_mode, false);
 		wp_add_inline_style( 'kirki', $variable_css );
 	}
@@ -140,38 +142,32 @@ class TheFrontendHooks {
 
 		$template_data = HelperFunctions::get_template_data_if_current_page_is_kirki_template();
 		$context       = HelperFunctions::get_current_page_context();
-		$post_id       = HelperFunctions::get_post_id_if_possible_from_url();
-		$url_arr       = HelperFunctions::get_post_url_arr_from_post_id(
-			$post_id,
-			array(
-				'ajax_url' => true,
-				'rest_url' => true,
-				'site_url' => true,
-				'nonce'    => true,
-			)
-		);
+		$post_id       = PostUtil::get_post_id_from_url();
+
+		$page_url = PageUrl::create($post_id);
+
 		$s            .= HelperFunctions::get_view_port_lists();
 		$s            .= HelperFunctions::get_kirki_css_variables_data();
 		$s            .= '<script id="' .'kirki-api-and-nonce">
-    window.wp_kirki = {
-        ajaxUrl: "' . esc_url( $url_arr['ajax_url'] ) . '",
-        restUrl: "' . esc_url( $url_arr['rest_url'] ) . '",
-        siteUrl: "' . esc_url( $url_arr['site_url'] ) . '",
-        apiVersion: "v1",
-        postId: "' . esc_attr( $post_id ) . '",
-        nonce: "' . esc_attr( $url_arr['nonce'] ) . '",
-        call_from: "' . esc_attr( $this->call_from ) . '",
-        templateId: "' . esc_attr( $template_data ? $template_data['template_id'] : false ) . '",
-        context: ' . json_encode( $context ) . '
-    };
-    </script>';
+			window.wp_kirki = {
+				ajaxUrl: "' . esc_url( $page_url->get_ajax_url() ) . '",
+				restUrl: "' . esc_url( $page_url->get_rest_url() ) . '",
+				siteUrl: "' . esc_url( $page_url->get_site_url() ) . '",
+				apiVersion: "v1",
+				postId: "' . esc_attr( $post_id ) . '",
+				nonce: "' . esc_attr( $page_url->get_nonce() ) . '",
+				call_from: "' . esc_attr( $this->call_from ) . '",
+				templateId: "' . esc_attr( $template_data ? $template_data['template_id'] : false ) . '",
+				context: ' . json_encode( $context ) . '
+			};
+			</script>';
 
-		// smooth scroll
-		if ( 'iframe' !== $this->call_from ) {
-			$s .= HelperFunctions::get_smooth_scroll_script();
-		}
+				// smooth scroll
+				if ( 'iframe' !== $this->call_from ) {
+					$s .= HelperFunctions::get_smooth_scroll_script();
+				}
 
-    // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		echo $s;
 	}
 

@@ -13,6 +13,7 @@ namespace Kirki\Framework\Database\Concerns;
 
 \defined('ABSPATH') || exit;
 use InvalidArgumentException;
+use function Kirki\Framework\throw_anyway;
 trait HasDictionary
 {
     /**
@@ -35,7 +36,7 @@ trait HasDictionary
             if (\method_exists($attribute, '__toString')) {
                 return $attribute->__toString();
             }
-            throw new InvalidArgumentException('Attribute must be a string, integer, or object with a __toString method.');
+            throw_anyway('Attribute must be a string, integer, or object with a __toString method.', InvalidArgumentException::class);
         }
         return (string) $attribute;
     }

@@ -14,8 +14,8 @@ namespace Kirki\Framework\Http\Client;
 \defined('ABSPATH') || exit;
 use ArrayAccess;
 use Kirki\Framework\Concerns\DeepGettable;
-use Exception;
 use function Kirki\Framework\collection;
+use function Kirki\Framework\throw_anyway;
 \defined('ABSPATH') || exit;
 class Response implements ArrayAccess
 {
@@ -104,7 +104,7 @@ class Response implements ArrayAccess
      *
      * @param mixed $key The key.
      *
-     * @return \Framework\Collections\Collection
+     * @return \Kirki\Framework\Collections\Collection
      *
      * @since 1.0.0
      */
@@ -214,7 +214,7 @@ class Response implements ArrayAccess
         return $this->status() >= 500;
     }
     /**
-     * Determine if the response status code was a client or server error.
+     * Determine if the request failed: a transport error, or a client or server error status.
      *
      * @return bool
      *
@@ -222,7 +222,7 @@ class Response implements ArrayAccess
      */
     public function failed()
     {
-        return $this->server_error() || $this->client_error();
+        return is_wp_error($this->response) || $this->server_error() || $this->client_error();
     }
     /**
      * Execute the given callback if the response has a failed status code.
@@ -281,7 +281,7 @@ class Response implements ArrayAccess
      */
     public function offsetSet($offset, $value) : void
     {
-        throw new Exception('Response data may not be mutated using array access.');
+        throw_anyway('Response data may not be mutated using array access.');
     }
     /**
      * Unset the value at the given offset.
@@ -296,7 +296,7 @@ class Response implements ArrayAccess
      */
     public function offsetUnset($offset) : void
     {
-        throw new Exception('Response data may not be mutated using array access.');
+        throw_anyway('Response data may not be mutated using array access.');
     }
     /**
      * Get the body of the response as a string.

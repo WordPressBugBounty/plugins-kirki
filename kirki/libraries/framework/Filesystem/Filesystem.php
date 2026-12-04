@@ -12,15 +12,17 @@
 namespace Kirki\Framework\Filesystem;
 
 \defined('ABSPATH') || exit;
-use Exception;
 use Kirki\Framework\Exceptions\AuthorizationException;
 use Kirki\Framework\Exceptions\NotFoundException;
 use Kirki\Framework\Sanitizer;
 use Kirki\Framework\Supports\Traits\Macroable;
 use Kirki\Framework\Wordpress\Constants\Capabilities;
+use RuntimeException;
 use WP_Filesystem_Base;
 use function Kirki\Framework\Polyfill\str_starts_with;
 use function Kirki\Framework\message;
+use function Kirki\Framework\throw_if;
+use function Kirki\Framework\throw_unless;
 class Filesystem
 {
     use Macroable;
@@ -49,9 +51,7 @@ class Filesystem
         WP_Filesystem();
         global $wp_filesystem;
         $this->filesystem = $wp_filesystem;
-        if (!$this->filesystem instanceof WP_Filesystem_Base) {
-            throw new \RuntimeException('WordPress filesystem is not available.');
-        }
+        throw_unless($this->filesystem instanceof WP_Filesystem_Base, 'WordPress filesystem is not available.', RuntimeException::class);
     }
     /**
      * Check if the given path is a file.
@@ -79,6 +79,43 @@ class Filesystem
     public function glob($pattern, $flags = 0)
     {
         return \glob($pattern, $flags);
+    }
+    /**
+     * List a bounded number of files directly inside a directory.
+     *
+     * Reads directory entries one at a time and stops as soon as the limit is reached, unlike
+     * glob(), which must read and sort the entire directory before returning anything. A sweep
+     * over a directory that has accumulated many entries stays bounded in memory this way, where
+     * glob() would materialise the full listing regardless of how many entries the caller
+     * actually needs.
+     *
+     * @param string $directory The directory to list.
+     * @param int $limit The maximum number of files to return. Zero means no limit.
+     * @param string|null $extension Only return files with this extension, without the dot.
+     *
+     * @return array
+     *
+     * @since 1.0.0
+     */
+    public function scan_directory($directory, int $limit = 0, $extension = null)
+    {
+        $paths = [];
+        if (!\is_dir($directory)) {
+            return $paths;
+        }
+        foreach (new \DirectoryIterator($directory) as $item) {
+            if ($item->isDot() || $item->isDir()) {
+                continue;
+            }
+            if (!\is_null($extension) && $item->getExtension() !== $extension) {
+                continue;
+            }
+            $paths[] = $item->getPathname();
+            if ($limit > 0 && \count($paths) >= $limit) {
+                break;
+            }
+        }
+        return $paths;
     }
     /**
      * Get the base name of a path.
@@ -248,13 +285,9 @@ class Filesystem
      */
     public function get($path)
     {
-        if (!$this->is_file($path)) {
-            throw new NotFoundException(message('filesystem.file_not_found', $path));
-        }
+        throw_unless($this->is_file($path), message('filesystem.file_not_found', $path), NotFoundException::class);
         $contents = $this->filesystem->get_contents($path);
-        if ($contents === \false) {
-            throw new NotFoundException(message('filesystem.file_not_found', $path));
-        }
+        throw_if($contents === \false, message('filesystem.file_not_found', $path), NotFoundException::class);
         return $contents;
     }
     /**
@@ -471,9 +504,7 @@ class Filesystem
      */
     public function upload(string $path, UploadedFile $file, $name = null)
     {
-        if (!current_user_can(Capabilities::UPLOAD_FILES)) {
-            throw new AuthorizationException(message('auth.upload_forbidden'));
-        }
+        throw_unless(current_user_can(Capabilities::UPLOAD_FILES), message('auth.upload_forbidden'), AuthorizationException::class);
         if (\is_null($name)) {
             $name = $file->get_client_original_name();
         }
@@ -501,15 +532,11 @@ class Filesystem
     {
         $upload_directory = wp_upload_dir()['basedir'];
         $base = \realpath($upload_directory);
-        if ($base === \false) {
-            throw new Exception(message('upload.directory_unavailable'));
-        }
+        throw_if($base === \false, message('upload.directory_unavailable'));
         $relative = Path::normalize($path);
         $directory = \str_replace('\\', '/', Path::join($base, $relative));
         $base_normalized = \str_replace('\\', '/', $base);
-        if ($directory !== $base_normalized && !str_starts_with($directory, $base_normalized . '/')) {
-            throw new AuthorizationException(message('auth.invalid_upload_path'));
-        }
+        throw_if($directory !== $base_normalized && !str_starts_with($directory, $base_normalized . '/'), message('auth.invalid_upload_path'), AuthorizationException::class);
         return \str_replace('/', \DIRECTORY_SEPARATOR, $directory);
     }
 }

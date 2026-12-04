@@ -16,6 +16,7 @@ use Kirki\Framework\Sanitizer;
 use Kirki\Framework\Supports\Facades\File;
 
 use function Kirki\App\is_truthy;
+use function Kirki\Framework\app;
 
 class Template
 {
@@ -179,7 +180,7 @@ class Template
 		]);
 
 		foreach (PageContentTypes::get_constant_values() as $page_content_type) {
-			(new PageService())->save_page_data($payload, $page_content_type);
+			app(PageService::class)->save_page_data($payload, $page_content_type);
 		}
 
 		return $kirki_json_data;

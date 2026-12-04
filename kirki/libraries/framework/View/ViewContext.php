@@ -14,6 +14,7 @@ namespace Kirki\Framework\View;
 
 \defined('ABSPATH') || exit;
 use Kirki\Framework\Supports\Arr;
+use Kirki\Framework\Wordpress\ActionHook;
 use function Kirki\Framework\app;
 class ViewContext
 {
@@ -132,6 +133,23 @@ class ViewContext
         return $this->stack[\count($this->stack) - 1];
     }
     /**
+     * Set an attribute on the topmost context frame.
+     *
+     * @param string $key   Attribute key.
+     * @param mixed  $value Attribute value.
+     *
+     * @return void
+     *
+     * @since 2.2.0
+     */
+    public function set_active_attribute(string $key, $value)
+    {
+        if ($this->stack === []) {
+            return;
+        }
+        $this->stack[\count($this->stack) - 1][$key] = $value;
+    }
+    /**
      * Find the innermost stack frame that authorizes the current caller.
      *
      * @return array|null
@@ -165,6 +183,7 @@ class ViewContext
     protected function trace_files()
     {
         $files = [];
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Collects calling file paths to scope view-data access; not debugging output.
         $trace = \debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS);
         foreach ($trace as $frame) {
             if (empty($frame['file'])) {
@@ -187,7 +206,7 @@ class ViewContext
             return;
         }
         $this->shutdown_registered = \true;
-        add_action('shutdown', function () {
+        ActionHook::add('shutdown', function () {
             $this->clear();
         }, 999);
     }

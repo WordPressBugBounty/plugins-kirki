@@ -37,4 +37,10 @@ class GlobalDataKeys
      * @see KIRKI_USER_SAVED_DATA_META_KEY
      */
     const UI_SAVED_DATA = 'kirki_user_saved_data';
+
+    const PROJECT_EXPORT = 'kirki_project_export';
+    const PROJECT_IMPORT = 'kirki_project_import';
+    const PROJECT_IMPORT_PAGES = 'kirki_project_import_pages';
+    const PROJECT_IMPORT_TEMPLATES = 'kirki_project_import_templates';
+    const PROJECT_IMPORT_UTILITY = 'kirki_project_import_utility';
 }

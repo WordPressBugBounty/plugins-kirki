@@ -7,6 +7,9 @@
 
 namespace Kirki;
 
+use Kirki\App\Constants\GlobalDataKeys;
+use Kirki\App\Supports\Facades\GlobalData;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
@@ -38,7 +41,7 @@ class Apps {
 	}
 
 	private function import_kirki_external_apps() {
-		$apps = HelperFunctions::get_global_data_using_key( 'kirki_installed_apps' );
+		$apps = GlobalData::get(GlobalDataKeys::INSTALLED_APPS);
 		if ( ! $apps ) {
 			$apps = array();
 		}
@@ -109,7 +112,7 @@ class Apps {
 	 */
 	private static function get_app_settings_by_slug( $app_slug ) {
 		// Check if the app is installed
-		$installed_apps = HelperFunctions::get_global_data_using_key( 'kirki_installed_apps' );
+		$installed_apps = GlobalData::get(GlobalDataKeys::INSTALLED_APPS);
 
 		if ( ! $installed_apps || ! is_array( $installed_apps ) ) {
 			return null;
@@ -128,7 +131,7 @@ class Apps {
 		}
 
 		// Fetch app settings
-		$app_settings = HelperFunctions::get_global_data_using_key( 'kirki_app_settings_' . $app_slug );
+		$app_settings = GlobalData::get('kirki_app_settings_' . $app_slug);
 
 		return $app_settings ? $app_settings : null;
 	}

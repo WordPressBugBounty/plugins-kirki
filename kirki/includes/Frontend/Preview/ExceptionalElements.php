@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use Kirki\Ajax\Symbol;
+use Kirki\App\Utils\PostUtil;
 use Kirki\HelperFunctions;
 
 /**
@@ -524,7 +525,7 @@ class ExceptionalElements {
 
 	private function form_element( $this_data, $attributes, $options ) {
 		$properties = $this_data['properties'];
-		$post_id    = HelperFunctions::get_post_id_if_possible_from_url();
+		$post_id    = PostUtil::get_post_id_from_url();
 		$form_id    = $this_data['id'];
 		$post_data  = $form_id . '|' . $post_id;
 		$form_data  = $post_data . '|' . wp_hash( $post_data );
@@ -1129,7 +1130,7 @@ class ExceptionalElements {
 					}
 				}
 			} else {
-					$post       = isset( $options['post'] ) ? $options['post'] : get_post( HelperFunctions::get_post_id_if_possible_from_url() );
+					$post       = isset( $options['post'] ) ? $options['post'] : get_post( PostUtil::get_post_id_from_url() );
 					$image_data = HelperFunctions::get_post_dynamic_content( $dynamic_content['value'], $post, isset( $dynamic_content['meta'] ) ? $dynamic_content['meta'] : null );
 				if ( is_string( $image_data ) ) {
 					$image_data = array(
@@ -1162,16 +1163,12 @@ class ExceptionalElements {
 			$properties['attributes']['alt'] = $new_alt;
 
 			// Replace alt attribute inside the HTML string
-			$attributes = preg_replace(
-				'/alt="[^"]*"/i',
-				'alt="' . esc_attr( $new_alt ) . '"',
-				$attributes
-			);
+			$attributes = $this->replace_attribute_value( $attributes, 'alt', $new_alt );
 		} elseif ( empty( $properties['attributes']['alt'] ) ) {
 			// get WordPress attachment alt text if alt is empty
 			if ( isset( $properties['wp_attachment_id'] ) && $properties['wp_attachment_id'] ) {
 				$alt_text   = get_post_meta( $properties['wp_attachment_id'], '_wp_attachment_image_alt', true );
-				$attributes = preg_replace( '/alt="([^"]*)"/i', 'alt="' . esc_attr( $alt_text ) . '"', $attributes );
+				$attributes = $this->replace_attribute_value( $attributes, 'alt', $alt_text );
 			}
 		}
 
@@ -1453,6 +1450,35 @@ class ExceptionalElements {
 					</$tag>";
 	}
 
+	/**
+	 * Replace the value of an attribute in an attribute string.
+	 *
+	 * The value is escaped and inserted with a callback, so it is always used literally.
+	 * With preg_replace() a replacement string treats "$0", "\\0", "${1}" etc. as backreferences,
+	 * and esc_attr() leaves those characters alone, so a value such as a user's display name
+	 * containing "$0" would re-insert the original attribute and break out of it (stored XSS).
+	 *
+	 * @param string $attributes The attribute string.
+	 * @param string $name       The attribute name, e.g. "alt" or "class".
+	 * @param string $value      The new, unescaped value.
+	 *
+	 * @return string The attribute string with the first matching attribute replaced.
+	 */
+	private function replace_attribute_value( $attributes, $name, $value ) {
+		$replacement = $name . '="' . esc_attr( (string) $value ) . '"';
+
+		$result = preg_replace_callback(
+			'/(?<![\w-])' . preg_quote( $name, '/' ) . '="[^"]*"/i',
+			function () use ( $replacement ) {
+				return $replacement;
+			},
+			$attributes,
+			1
+		);
+
+		return null === $result ? $attributes : $result;
+	}
+
 	private function tab_element( $this_data, $attributes, $options ) {
 		$tag      = isset( $this_data['properties']['tag'] ) ? $this_data['properties']['tag'] : 'div';
 		$children = $this_data['children'] ?? array();
@@ -1467,11 +1493,7 @@ class ExceptionalElements {
 				// Class attribute exists, append to it
 				$existing_classes = $matches[1];
 				$new_classes      = trim( $existing_classes . ' kirki-current-tab' );
-				$attributes       = preg_replace(
-					'/class="[^"]*"/',
-					'class="' . esc_attr( $new_classes ) . '"',
-					$attributes
-				);
+				$attributes       = $this->replace_attribute_value( $attributes, 'class', $new_classes );
 			} else {
 				// No class attribute, add it
 				$attributes .= ' class="kirki-current-tab"';
@@ -1501,11 +1523,7 @@ class ExceptionalElements {
 				// Class attribute exists, append to it
 				$existing_classes = $matches[1];
 				$new_classes      = trim( $existing_classes . ' kirki-tab-active' );
-				$attributes       = preg_replace(
-					'/class="[^"]*"/',
-					'class="' . esc_attr( $new_classes ) . '"',
-					$attributes
-				);
+				$attributes       = $this->replace_attribute_value( $attributes, 'class', $new_classes );
 			} else {
 				// No class attribute, add it
 				$attributes .= ' class="kirki-tab-active"';

@@ -10,10 +10,12 @@
 
 namespace Kirki\ExportImport;
 
-use Kirki\Ajax\UserData;
-use Kirki\API\ContentManager\ContentManagerHelper;
-use Kirki\HelperFunctions;
+use Kirki\App\Constants\GlobalDataKeys;
+use Kirki\App\Services\ReferenceService;
+use Kirki\App\Supports\Facades\GlobalData;
 use Kirki\Staging;
+
+use function Kirki\Framework\app;
 
 if (!defined('ABSPATH')) {
 	exit; // Exit if accessed directly.
@@ -63,7 +65,7 @@ class TemplateExport
 
 	public function process()
 	{
-		$environment = HelperFunctions::get_global_data_using_key('kirki_project_export');
+		$environment = GlobalData::get(GlobalDataKeys::PROJECT_EXPORT);
 		if (!$environment) {
 			return array(
 				'status' => false,
@@ -99,7 +101,7 @@ class TemplateExport
 				}
 				case 'globalStyleBlocks_variables': {
 					$template_data['globalStyleBlocks'] = $this->get_global_style_blocks();
-					$template_data['variables'] = UserData::get_kirki_variable_data();
+					$template_data['variables'] = GlobalData::get_variable_data();
 					break;
 				}
 				case 'contentManager': {
@@ -143,7 +145,7 @@ class TemplateExport
 				'done' => $current_task,
 			);
 		} else {
-			HelperFunctions::update_global_data_using_key('kirki_project_export', false);
+			GlobalData::update(GlobalDataKeys::PROJECT_EXPORT, false);
 			$zip_file_url = $this->export_and_get_url($template_data);
 			return array(
 				'status' => 'done',
@@ -156,28 +158,16 @@ class TemplateExport
 	/**
 	 * Save the export state between steps.
 	 *
-	 * The state is saved with update_post_meta(), which removes one level of backslashes from every
-	 * string it saves (wp_unslash()). The state holds the exported pages with their raw meta values,
-	 * so without adding a level first, every export step strips backslashes from them. A page whose
-	 * data contains backslashes (e.g. in custom code) then can't be unserialized any more, and its
-	 * blocks and media are missing from the export.
+	 * GlobalData saves values as they are (through the PostMeta model, without wp_unslash()),
+	 * so the state must not be slashed here: adding a level of backslashes would pile up on
+	 * every export step and make the saved state grow until the database query fails.
 	 *
 	 * @param array $environment The export state.
 	 * @return void
 	 */
 	private function save_environment($environment)
 	{
-		// Copy first: map_deep() changes objects (the exported posts) in place.
-		$environment = unserialize(serialize($environment));
-
-		$environment = map_deep(
-			$environment,
-			function ($value) {
-				return is_string($value) ? addslashes($value) : $value;
-			}
-		);
-
-		HelperFunctions::update_global_data_using_key('kirki_project_export', $environment);
+		GlobalData::update(GlobalDataKeys::PROJECT_EXPORT, $environment);
 	}
 
 	private function export_and_get_url($template_data)
@@ -689,7 +679,7 @@ class TemplateExport
 
 	private function get_global_style_blocks()
 	{
-		return HelperFunctions::get_global_data_using_key(KIRKI_GLOBAL_STYLE_BLOCK_META_KEY);
+		return GlobalData::get(GlobalDataKeys::STYLE_BLOCK_DEPRECATED);
 	}
 
 	private function get_all_pages()
@@ -730,20 +720,20 @@ class TemplateExport
 
 	private function get_view_ports()
 	{
-		$control = HelperFunctions::get_global_data_using_key(KIRKI_USER_CONTROLLER_META_KEY);
+		$control = GlobalData::get(GlobalDataKeys::UI_CONTROLLER);
 
 		if (!$control) {
 			$control = array();
 		}
 		if (!isset($control['viewport'])) {
-			$control['viewport'] = HelperFunctions::get_initial_view_ports();
+			$control['viewport'] = GlobalData::get_initial_viewports();
 		}
 		return $control['viewport'];
 	}
 
 	private function get_custom_fonts()
 	{
-		$custom_fonts = HelperFunctions::get_global_data_using_key(KIRKI_USER_CUSTOM_FONTS_META_KEY);
+		$custom_fonts = GlobalData::get(GlobalDataKeys::CUSTOM_FONTS);
 		return $custom_fonts ? $custom_fonts : array();
 	}
 
@@ -770,7 +760,6 @@ class TemplateExport
 			$post->meta = $post_meta;
 
 			// Get the post's content manager fields if available
-			// $cm_ref_fields = ContentManagerHelper::get_post_cm_ref_fields($post->ID);
 			// if (isset($cm_ref_fields) && !empty($cm_ref_fields)) {
 			// $post->cm_ref_fields = $cm_ref_fields;
 			// }
@@ -1009,7 +998,7 @@ class TemplateExport
 
 	private function get_all_content_manager_ref_fields()
 	{
-		$cm_ref_fields = ContentManagerHelper::get_post_cm_ref_fields();
+		$cm_ref_fields = app( ReferenceService::class )->all_as_array();
 
 		return $cm_ref_fields;
 	}

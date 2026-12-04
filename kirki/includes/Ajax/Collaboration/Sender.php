@@ -11,8 +11,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
+use Kirki\App\Services\CollaborationService;
 use Kirki\HelperFunctions;
 
+use function Kirki\Framework\app;
 
 /**
  * Sender class will send and manage collaboration data, also tracking send info.
@@ -175,7 +177,7 @@ class  Sender {
 		global $wpdb;
 		$collaboration_id   = $collaboration['id'];
 		$my_session_id      = $collaboration['session_id'];
-		$all_connected_rows = Collaboration::get_all_connected_rows();
+		$all_connected_rows = app(CollaborationService::class)->get_all_connected_rows();
 		$flag               = true;
 
 		if ( $all_connected_rows ) {

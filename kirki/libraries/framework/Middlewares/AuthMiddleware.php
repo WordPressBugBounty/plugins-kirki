@@ -15,6 +15,7 @@ use Kirki\Framework\Contracts\Middleware;
 use Kirki\Framework\Contracts\Request;
 use Kirki\Framework\Exceptions\AuthorizationException;
 use function Kirki\Framework\message;
+use function Kirki\Framework\throw_anyway;
 class AuthMiddleware implements Middleware
 {
     /**
@@ -35,6 +36,6 @@ class AuthMiddleware implements Middleware
             $request->from_auth_middleware = 'from_auth_middleware';
             return $next($request);
         }
-        throw new AuthorizationException(message('auth.logged_in_required'));
+        throw_anyway(message('auth.logged_in_required'), AuthorizationException::class);
     }
 }

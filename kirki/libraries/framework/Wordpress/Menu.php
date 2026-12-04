@@ -14,8 +14,8 @@ namespace Kirki\Framework\Wordpress;
 \defined('ABSPATH') || exit;
 use Kirki\Framework\Wordpress\Constants\MenuTypes;
 use Kirki\Framework\Supports\Arr;
-use Exception;
 use function Kirki\Framework\collection;
+use function Kirki\Framework\throw_if;
 class Menu
 {
     /**
@@ -101,9 +101,7 @@ class Menu
      */
     public function __construct()
     {
-        if (!$this->check_required_properties()) {
-            throw new Exception('Missing required properties for making a menu item');
-        }
+        throw_if(!$this->check_required_properties(), 'Missing required properties for making a menu item');
     }
     /**
      * Determine whether the displayable.

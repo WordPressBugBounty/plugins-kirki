@@ -9,8 +9,11 @@
 namespace Kirki\Frontend\Preview;
 
 use Kirki\Ajax\Users;
-use Kirki\API\ContentManager\ContentManagerHelper;
+use Kirki\App\Services\ReferenceService;
+use Kirki\App\Utils\PostUtil;
 use Kirki\HelperFunctions;
+
+use function Kirki\Framework\app;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -67,7 +70,7 @@ class Utils {
 			if ( isset( $options['itemType'] ) && $options['itemType'] === 'post' ) {
 				$post_parent = $options['post']->ID;
 			} else {
-				$post_parent = HelperFunctions::get_post_id_if_possible_from_url();
+				$post_parent = PostUtil::get_post_id_from_url();
 			}
 			$args['post_parent'] = $post_parent;
 			$args['inherit']     = true;
@@ -104,7 +107,7 @@ class Utils {
 
 		if ( isset( $dynamic_content['inherit'] ) && $dynamic_content['inherit'] === true ) {
 			$args['inherit']     = true;
-			$args['post_parent'] = $options['post']->ID ?? HelperFunctions::get_post_id_if_possible_from_url();
+			$args['post_parent'] = $options['post']->ID ?? PostUtil::get_post_id_from_url();
 		}
 
 		$item_per_page = isset( $dynamic_content['items'] ) ? $dynamic_content['items'] : 3;
@@ -191,7 +194,7 @@ class Utils {
 
 			if ( ! empty( $ref_post_ids ) ) {
 
-				$included_post_ids = ContentManagerHelper::get_post_ids_by_ref_post_ids( $ref_post_ids );
+				$included_post_ids = app( ReferenceService::class )->get_post_ids_by_ref_post_ids( $ref_post_ids );
 
 				$args['IDs'] = $included_post_ids;
 				// Make sure all post ids are integers
@@ -210,7 +213,7 @@ class Utils {
 				// if itemType is set and it has ID property then use it as post_parent
 				$args['post_parent'] = $options[ $options['itemType'] ]->ID;
 			} else {
-				$args['post_parent'] = $options['post']->ID ?? HelperFunctions::get_post_id_if_possible_from_url();
+				$args['post_parent'] = $options['post']->ID ?? PostUtil::get_post_id_from_url();
 			}
 
 			if ( isset( $options['user'], $options['user']['ID'] ) ) {
@@ -254,7 +257,7 @@ class Utils {
 		}
 		if ( isset( $dynamic_content['related'] ) && $dynamic_content['related'] === true ) {
 			$args['related']             = true;
-			$args['related_post_parent'] = $options['post']->ID ?? HelperFunctions::get_post_id_if_possible_from_url();
+			$args['related_post_parent'] = $options['post']->ID ?? PostUtil::get_post_id_from_url();
 		}
 
 		if ( ! empty( $dynamic_content['type'] ) && false !== strpos( $dynamic_content['type'], KIRKI_CONTENT_MANAGER_PREFIX ) ) {

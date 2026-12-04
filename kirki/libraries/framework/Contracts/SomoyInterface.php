@@ -89,7 +89,7 @@ interface SomoyInterface extends DateTimeInterface, JsonSerializable
      *
      * @return static The parsed date.
      *
-     * @throws \Framework\Exceptions\InvalidDateFormatException When the value cannot be parsed.
+     * @throws \Kirki\Framework\Exceptions\InvalidDateFormatException When the value cannot be parsed.
      *
      * @since 1.0.0
      */
@@ -116,7 +116,7 @@ interface SomoyInterface extends DateTimeInterface, JsonSerializable
      *
      * @return static The new instance.
      *
-     * @throws \Framework\Exceptions\InvalidDateFormatException When the timestamp is not numeric.
+     * @throws \Kirki\Framework\Exceptions\InvalidDateFormatException When the timestamp is not numeric.
      *
      * @since 1.0.0
      */
@@ -130,7 +130,7 @@ interface SomoyInterface extends DateTimeInterface, JsonSerializable
      *
      * @return static The new instance.
      *
-     * @throws \Framework\Exceptions\InvalidDateFormatException When the value does not match the format.
+     * @throws \Kirki\Framework\Exceptions\InvalidDateFormatException When the value does not match the format.
      *
      * @since 1.0.0
      */
@@ -662,6 +662,34 @@ interface SomoyInterface extends DateTimeInterface, JsonSerializable
      */
     public function to_sql_datetime_string();
     /**
+     * Get a human-readable difference between the instance and another date.
+     *
+     * Modeled on Carbon's diffForHumans(). The DIFF_* syntax constants and
+     * the NO_ZERO_DIFF / JUST_NOW / ONE_DAY_WORDS / TWO_DAY_WORDS /
+     * SEQUENTIAL_PARTS_ONLY option constants are declared on the concrete
+     * Somoy class rather than here, for the same reason the format constants
+     * above are: implementations must be able to override them, which PHP
+     * 7.4 forbids for a constant inherited from an interface.
+     *
+     * @param DateTimeInterface|string|int|float|null $other The date to
+     *     compare with. Defaults to now.
+     * @param int|null $syntax One of the DIFF_* constants. Defaults to
+     *     DIFF_RELATIVE_TO_NOW.
+     * @param bool $short Use abbreviated unit names, e.g. "5min" instead of
+     *     "5 minutes".
+     * @param int $parts How many of the largest non-zero units to include,
+     *     clamped between 1 and 7.
+     * @param int|null $options A bitmask of the option constants. Defaults to
+     *     NO_ZERO_DIFF | JUST_NOW | ONE_DAY_WORDS | TWO_DAY_WORDS.
+     *
+     * @return string The human-readable difference.
+     *
+     * @throws \Kirki\Framework\Exceptions\InvalidDateFormatException When $other cannot be parsed.
+     *
+     * @since 3.1.0
+     */
+    public function diff_for_humans($other = null, $syntax = null, $short = \false, $parts = 1, $options = null);
+    /**
      * Get the unix timestamp of the instance.
      *
      * @return int The unix timestamp.
@@ -723,7 +751,7 @@ interface SomoyInterface extends DateTimeInterface, JsonSerializable
      *
      * @return $this The mutated instance.
      *
-     * @throws \Framework\Exceptions\InvalidDateFormatException When the time cannot be read.
+     * @throws \Kirki\Framework\Exceptions\InvalidDateFormatException When the time cannot be read.
      *
      * @since 1.0.0
      */

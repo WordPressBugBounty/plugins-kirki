@@ -36,6 +36,9 @@ use function Kirki\Framework\Polyfill\array_first;
 use function Kirki\Framework\Polyfill\array_last;
 use function Kirki\Framework\Polyfill\str_contains;
 use function Kirki\Framework\tap;
+use function Kirki\Framework\throw_anyway;
+use function Kirki\Framework\throw_if;
+use function Kirki\Framework\throw_unless;
 use function Kirki\Framework\value;
 /**
  * The QueryBuilder class provides a fluent interface for building SQL queries.
@@ -57,7 +60,7 @@ class QueryBuilder
     /**
      * The database connection instance used to execute queries.
      *
-     * @var \Framework\Database\Connection\Connection
+     * @var \Kirki\Framework\Database\Connection\Connection
      *
      * @since 1.0.0
      */
@@ -65,7 +68,7 @@ class QueryBuilder
     /**
      * The query compiler instance used to compile the query.
      *
-     * @var \Framework\Database\Query\QueryCompiler
+     * @var \Kirki\Framework\Database\Query\QueryCompiler
      *
      * @since 1.0.0
      */
@@ -393,9 +396,7 @@ class QueryBuilder
      */
     public function set_bindings(array $bindings, $type = 'where')
     {
-        if (!\array_key_exists($type, $this->bindings)) {
-            throw new InvalidArgumentException("Invalid binding type: {$type}");
-        }
+        throw_unless(\array_key_exists($type, $this->bindings), "Invalid binding type: {$type}", InvalidArgumentException::class);
         $this->bindings[$type] = $bindings;
         return $this;
     }
@@ -414,9 +415,7 @@ class QueryBuilder
     public function add_bindings($value, $type = 'where')
     {
         $type = \strtolower($type);
-        if (!\array_key_exists($type, $this->bindings)) {
-            throw new InvalidArgumentException(\sprintf('Invalid binding type: %s', $type));
-        }
+        throw_unless(\array_key_exists($type, $this->bindings), \sprintf('Invalid binding type: %s', $type), InvalidArgumentException::class);
         if (\is_array($value)) {
             $this->bindings[$type] = \array_values(\array_merge($this->bindings[$type], $value));
         } else {
@@ -819,9 +818,7 @@ class QueryBuilder
             $this->add_bindings($bindings, 'where');
         }
         $this->wheres[] = \compact('type', 'column', 'values', 'boolean');
-        if (\count($values) !== \count(Arr::flatten($values, 1))) {
-            throw new InvalidArgumentException('Nested array of values is not allowed');
-        }
+        throw_if(\count($values) !== \count(Arr::flatten($values, 1)), 'Nested array of values is not allowed', InvalidArgumentException::class);
         $this->add_bindings($this->clean_bindings($values), 'where');
         return $this;
     }
@@ -1889,9 +1886,7 @@ class QueryBuilder
             $this->add_bindings($bindings, 'order');
         }
         $direction = \strtolower($direction);
-        if (!\in_array($direction, ['asc', 'desc'], \true)) {
-            throw new InvalidArgumentException('Order direction must be either "asc" or "desc".');
-        }
+        throw_unless(\in_array($direction, ['asc', 'desc'], \true), 'Order direction must be either "asc" or "desc".', InvalidArgumentException::class);
         $this->orders[] = ['column' => $column, 'direction' => $direction];
         return $this;
     }
@@ -2018,7 +2013,9 @@ class QueryBuilder
      */
     public function offset($offset)
     {
-        $this->offset = $offset;
+        if ($offset >= 0) {
+            $this->offset = $offset;
+        }
         return $this;
     }
     /**
@@ -2376,7 +2373,7 @@ class QueryBuilder
         if (!\is_null($model = $this->first($columns))) {
             return $model;
         }
-        throw new ModelNotFoundException(\get_class($this->model));
+        throw_anyway(\get_class($this->model), ModelNotFoundException::class);
     }
     /**
      * Pluck the values from the results
@@ -2908,9 +2905,7 @@ class QueryBuilder
      */
     public function increment($column, $amount = 1, array $extra = [])
     {
-        if (!\is_numeric($amount)) {
-            throw new InvalidArgumentException('Non-numeric value passed to increment method.');
-        }
+        throw_unless(\is_numeric($amount), 'Non-numeric value passed to increment method.', InvalidArgumentException::class);
         return $this->increment_each([$column => $amount], $extra);
     }
     /**
@@ -2928,11 +2923,8 @@ class QueryBuilder
     public function increment_each(array $columns, array $extra = [])
     {
         foreach ($columns as $column => $amount) {
-            if (!\is_numeric($amount)) {
-                throw new InvalidArgumentException('Non-numeric value passed to increment method.');
-            } elseif (!\is_string($column)) {
-                throw new InvalidArgumentException('Invalid column provided to increment method.');
-            }
+            throw_unless(\is_numeric($amount), 'Non-numeric value passed to increment method.', InvalidArgumentException::class);
+            throw_unless(\is_string($column), 'Invalid column provided to increment method.', InvalidArgumentException::class);
             $columns[$column] = $this->raw(\sprintf('%s + %s', $this->compiler->wrap($column), $amount));
         }
         return $this->update(\array_merge($columns, $extra));
@@ -2952,9 +2944,7 @@ class QueryBuilder
      */
     public function decrement($column, $amount = 1, array $extra = [])
     {
-        if (!\is_numeric($amount)) {
-            throw new InvalidArgumentException('Non-numeric value passed to increment method.');
-        }
+        throw_unless(\is_numeric($amount), 'Non-numeric value passed to increment method.', InvalidArgumentException::class);
         return $this->decrement_each([$column => $amount], $extra);
     }
     /**
@@ -2972,11 +2962,8 @@ class QueryBuilder
     public function decrement_each(array $columns, array $extra = [])
     {
         foreach ($columns as $column => $amount) {
-            if (!\is_numeric($amount)) {
-                throw new InvalidArgumentException('Non-numeric value passed to increment method.');
-            } elseif (!\is_string($column)) {
-                throw new InvalidArgumentException('Invalid column provided to increment method.');
-            }
+            throw_unless(\is_numeric($amount), 'Non-numeric value passed to increment method.', InvalidArgumentException::class);
+            throw_unless(\is_string($column), 'Invalid column provided to increment method.', InvalidArgumentException::class);
             $columns[$column] = $this->raw(\sprintf('%s - %s', $this->compiler->wrap($column), $amount));
         }
         return $this->update(\array_merge($columns, $extra));
@@ -2997,12 +2984,8 @@ class QueryBuilder
     {
         $result = $this->limit(2)->get($columns);
         $count = $result->count();
-        if ($count === 0) {
-            throw new RecordNotFoundException();
-        }
-        if ($count > 1) {
-            throw new MultipleRecordsFoundException($count);
-        }
+        throw_if($count === 0, '', RecordNotFoundException::class);
+        throw_if($count > 1, $count, MultipleRecordsFoundException::class);
         return $result->first();
     }
     /**
@@ -3482,7 +3465,7 @@ class QueryBuilder
         } elseif (\is_string($query)) {
             return [$query, []];
         } else {
-            throw new InvalidArgumentException('Invalid subquery provided');
+            throw_anyway('Invalid subquery provided', InvalidArgumentException::class);
         }
     }
     /**
@@ -3530,7 +3513,7 @@ class QueryBuilder
         if ($use_default) {
             return [$operator, '='];
         } elseif ($this->is_invalid_operator_and_value($operator, $value)) {
-            throw new InvalidArgumentException('Illegal operator and value combination.');
+            throw_anyway('Illegal operator and value combination.', InvalidArgumentException::class);
         }
         return [$value, $operator];
     }
@@ -3641,6 +3624,6 @@ class QueryBuilder
         if ($this->has_named_scope($method)) {
             return $this->call_named_scope($method, $parameters);
         }
-        throw new BadMethodCallException(\sprintf('Method %s::%s does not exist.', QueryBuilder::class, esc_html($method)));
+        throw_anyway(\sprintf('Method %s::%s does not exist.', QueryBuilder::class, esc_html($method)), BadMethodCallException::class);
     }
 }

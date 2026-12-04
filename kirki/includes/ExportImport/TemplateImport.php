@@ -10,8 +10,12 @@
 namespace Kirki\ExportImport;
 
 use Kirki\Ajax\Media;
-use Kirki\Ajax\UserData;
-use Kirki\API\ContentManager\ContentManagerHelper;
+use Kirki\App\Constants\GlobalDataKeys;
+use Kirki\App\Supports\Canvas;
+use Kirki\App\Supports\ContentManager as ContentManagerSupport;
+use Kirki\App\Supports\Facades\GlobalData;
+use Kirki\App\Supports\FileHandler;
+use Kirki\Framework\Supports\Facades\File;
 use Kirki\HelperFunctions;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -52,13 +56,13 @@ class TemplateImport {
 	public function import( $zip_file_path, $delete_zip_after_import = true, $selectedMode = 'default' ) {
 		$this->delete_zip_after_import = $delete_zip_after_import;
 
-		$temp_folder_path = HelperFunctions::get_temp_folder_path();
-		HelperFunctions::delete_directory( $temp_folder_path );
+		$temp_folder_path = FileHandler::get_temp_folder_path();
+		File::delete( $temp_folder_path );
 		$this->save_environment_data( false );
 
 		if ( HelperFunctions::is_remote_url( $zip_file_path ) ) {
 			$file_name_new = uniqid( '', true ) . '.zip'; // 'random.ext'
-			$zip_file_path = HelperFunctions::download_zip_from_remote( $zip_file_path, $file_name_new );
+			$zip_file_path = FileHandler::download_zip_from_remote( $zip_file_path, $file_name_new );
 			if ( $zip_file_path ) {
 				$this->zip_file_path = $zip_file_path;
 			} else {
@@ -82,7 +86,7 @@ class TemplateImport {
 			// Reopen the filtered ZIP file for extraction
 			$res = $zip->open( $filtered_zip_path );
 			if ( $res === true ) {
-				$temp_folder_path = HelperFunctions::get_temp_folder_path();
+				$temp_folder_path = FileHandler::get_temp_folder_path();
 
 				$zip->extractTo( $temp_folder_path );
 				$zip->close();
@@ -328,27 +332,24 @@ class TemplateImport {
 			unset( $environment['json_data']['templates'] );
 			unset( $environment['json_data']['utility_pages'] );
 
-			// update_post_meta() removes one level of backslashes from every string it saves (wp_unslash()),
-			// so add one first. Otherwise every import step strips backslashes from the imported data, and
-			// a page whose data contains backslashes (e.g. in custom code) can't be read any more.
-			HelperFunctions::update_global_data_using_key( 'kirki_project_import', wp_slash( $environment ) );
+			GlobalData::update( GlobalDataKeys::PROJECT_IMPORT, $environment );
 
-			HelperFunctions::update_global_data_using_key( 'kirki_project_import_pages', wp_slash( $all_kirki_pages ) );
-			HelperFunctions::update_global_data_using_key( 'kirki_project_import_templates', wp_slash( $all_templates_pages ) );
-			HelperFunctions::update_global_data_using_key( 'kirki_project_import_utility', wp_slash( $all_utility_pages ) );
+			GlobalData::update( GlobalDataKeys::PROJECT_IMPORT_PAGES, $all_kirki_pages );
+			GlobalData::update( GlobalDataKeys::PROJECT_IMPORT_TEMPLATES, $all_templates_pages );
+			GlobalData::update( GlobalDataKeys::PROJECT_IMPORT_UTILITY, $all_utility_pages );
 		} else {
-			HelperFunctions::update_global_data_using_key( 'kirki_project_import', false );
-			HelperFunctions::update_global_data_using_key( 'kirki_project_import_pages', false );
-			HelperFunctions::update_global_data_using_key( 'kirki_project_import_templates', false );
-			HelperFunctions::update_global_data_using_key( 'kirki_project_import_utility', false );
+			GlobalData::update( GlobalDataKeys::PROJECT_IMPORT, false );
+			GlobalData::update( GlobalDataKeys::PROJECT_IMPORT_PAGES, false );
+			GlobalData::update( GlobalDataKeys::PROJECT_IMPORT_TEMPLATES, false );
+			GlobalData::update( GlobalDataKeys::PROJECT_IMPORT_UTILITY, false );
 		}
 	}
 
 	private function get_environment_data() {
-		$environment         = HelperFunctions::get_global_data_using_key( 'kirki_project_import' );
-		$all_kirki_pages     = HelperFunctions::get_global_data_using_key( 'kirki_project_import_pages' );
-		$all_templates_pages = HelperFunctions::get_global_data_using_key( 'kirki_project_import_templates' );
-		$all_utility_pages   = HelperFunctions::get_global_data_using_key( 'kirki_project_import_utility' );
+		$environment         = GlobalData::get(GlobalDataKeys::PROJECT_IMPORT);
+		$all_kirki_pages     = GlobalData::get(GlobalDataKeys::PROJECT_IMPORT_PAGES);
+		$all_templates_pages = GlobalData::get(GlobalDataKeys::PROJECT_IMPORT_TEMPLATES);
+		$all_utility_pages   = GlobalData::get(GlobalDataKeys::PROJECT_IMPORT_UTILITY);
 
 		if ( ! empty( $environment ) && $environment !== false ) {
 			$environment['json_data']['pages']         = $all_kirki_pages;
@@ -474,7 +475,8 @@ class TemplateImport {
 				}
 
 				case 'variables': {
-					$this->import_variables( $json_data['variables'], $json_data['variable_prefix'], $json_data['variables']['defaultMode'] );
+					// Exports don't include a default mode: without one, nested variable references (e.g. a text style's font family) keep their old IDs.
+					$this->import_variables( $json_data['variables'], $json_data['variable_prefix'], $json_data['variables']['defaultMode'] ?? 'default' );
 					break;
 				}
 
@@ -572,7 +574,7 @@ class TemplateImport {
 				'done'   => $current_task,
 			);
 		} else {
-			HelperFunctions::delete_directory( $temp_folder_path );
+			File::delete( $temp_folder_path );
 			flush_rewrite_rules( true );
 			$this->save_environment_data( false );
 			return array(
@@ -652,7 +654,7 @@ class TemplateImport {
 
 			foreach ( $kirki_cm_fields as $field_key => $field ) {
 				if ( isset( $field['ref_collection'] ) && ! empty( $field['ref_collection'] ) ) {
-					$new_ref_post_id = $this->post_id_tracker[ $field['ref_collection'] ];
+					$new_ref_post_id = isset( $this->post_id_tracker[ $field['ref_collection'] ] ) ? $this->post_id_tracker[ $field['ref_collection'] ] : null;
 
 					if ( $new_post_id && $new_ref_post_id ) {
 						// update the post id and ref post id
@@ -667,7 +669,7 @@ class TemplateImport {
 	}
 
 	private function import_view_ports( $new_view_ports ) {
-		$control = HelperFunctions::get_global_data_using_key( KIRKI_USER_CONTROLLER_META_KEY );
+		$control = GlobalData::get(GlobalDataKeys::UI_CONTROLLER);
 		if ( ! $control ) {
 			$control = array();
 		}
@@ -681,18 +683,18 @@ class TemplateImport {
 		} else {
 			$control['viewport']['list'] = (object) array_merge( (array) $control['viewport']['list'], (array) $new_view_ports['list'] );
 		}
-		HelperFunctions::update_global_data_using_key( KIRKI_USER_CONTROLLER_META_KEY, $control );
+		GlobalData::update(GlobalDataKeys::UI_CONTROLLER, $control);
 		return true;
 	}
 
 	private function import_custom_fonts( $new_fonts ) {
-		$custom_fonts = HelperFunctions::get_global_data_using_key( KIRKI_USER_CUSTOM_FONTS_META_KEY );
+		$custom_fonts = GlobalData::get(GlobalDataKeys::CUSTOM_FONTS);
 		if ( ! $custom_fonts ) {
 			$custom_fonts = array();
 		}
 		$custom_fonts = array_merge( (array) $custom_fonts, (array) $new_fonts );
 
-		HelperFunctions::update_global_data_using_key( KIRKI_USER_CUSTOM_FONTS_META_KEY, $custom_fonts );
+		GlobalData::update( GlobalDataKeys::CUSTOM_FONTS, $custom_fonts );
 		return true;
 	}
 	private function import_global_style_blocks( $new_blocks ) {
@@ -700,12 +702,12 @@ class TemplateImport {
 			return true;
 		}
 		$new_styles    = $this->add_prefix_to_style_blocks( $new_blocks );
-		$global_styles = HelperFunctions::get_global_data_using_key( KIRKI_GLOBAL_STYLE_BLOCK_META_KEY );
+		$global_styles = GlobalData::get(GlobalDataKeys::STYLE_BLOCK_DEPRECATED);
 		if ( ! $global_styles ) {
 			$global_styles = array();
 		}
 		$global_styles = array_merge( (array) $global_styles, (array) $new_styles );
-		HelperFunctions::save_global_style_blocks( $global_styles );
+		GlobalData::update(KIRKI_GLOBAL_STYLE_BLOCK_META_KEY, $global_styles);
 		return true;
 	}
 
@@ -764,9 +766,8 @@ class TemplateImport {
 
 	private function update_variable_data_from_css_string( $string ) {
 		foreach ( $this->variable_id_tracker as $old => $new ) {
-			$pattern     = '/var\(--' . preg_quote( $old, '/' ) . '\)/';
-			$replacement = "var(--$new)";
-			$string      = preg_replace( $pattern, $replacement, $string );
+			// Plain string replacement: the new ID must be inserted literally ("$1", "\\1" are not backreferences).
+			$string = str_replace( 'var(--' . $old . ')', 'var(--' . $new . ')', $string );
 		}
 		return $string;
 	}
@@ -804,7 +805,7 @@ class TemplateImport {
 	}
 
 	private function import_variables( $new_variables, $variable_prefix, $mode = 'default' ) {
-		$variables       = UserData::get_kirki_variable_data();
+		$variables       = GlobalData::get_variable_data();
 		$filter_variable = array();
 
 		if ( isset( $variables['data'] ) && ! empty( $variables['data'] ) ) {
@@ -814,7 +815,7 @@ class TemplateImport {
 		// Normalize new variables if they are in old structure (groups lack 'key')
 		$is_old_structure = ! empty( $new_variables['data'] ) && ! isset( $new_variables['data'][0]['key'] );
 		if ( $is_old_structure ) {
-			$new_variables = UserData::normalize_variable_data( $new_variables );
+			$new_variables = GlobalData::normalize_variable_data($new_variables);
 		}
 
 		$new_data = $new_variables['data'];
@@ -874,15 +875,15 @@ class TemplateImport {
 		}
 
 		$variables['data'] = array_values( $merged );
-		$saved_data        = HelperFunctions::get_global_data_using_key( KIRKI_USER_SAVED_DATA_META_KEY );
+		$saved_data        = GlobalData::get(GlobalDataKeys::UI_SAVED_DATA);
 		if ( ! is_array( $saved_data ) ) {
 			$saved_data = array();
 		}
 		// sort variable data 
-		$variables = UserData::sort_variable_data( $variables );
+		$variables = GlobalData::sort_variable_data($variables);
 		$saved_data['variableData'] = $variables;
 
-		HelperFunctions::update_global_data_using_key( KIRKI_USER_SAVED_DATA_META_KEY, $saved_data );
+		GlobalData::update(GlobalDataKeys::UI_SAVED_DATA, $saved_data);
 		return true;
 	}
 
@@ -931,17 +932,6 @@ class TemplateImport {
 			$field_meta_key = $field['field_meta_key'];
 			$ref_post_id    = $field['ref_post_id'];
 
-			if ( isset( $this->post_id_tracker[ $post_id ] ) ) {
-				$new_post_id      = $this->post_id_tracker[ $post_id ];
-				$field['post_id'] = $new_post_id;
-			}
-
-			if ( isset( $this->post_id_tracker[ $ref_post_id ] ) ) {
-				$new_ref_post_id      = $this->post_id_tracker[ $ref_post_id ];
-				$field['ref_post_id'] = $new_ref_post_id;
-			}
-
-			// Check if the field_meta_key is in the $this->post_id_tracker array. If match then update the $new_post['ID'] with the new post id
 			// Get post ID from the field_meta_key like "kirki_cm_field_123_abc" => 123
 			$parent_post_id         = '';
 			$parent_post_id_matches = array();
@@ -956,12 +946,17 @@ class TemplateImport {
 				$field_id = $field_id_matches[2];
 			}
 
-			// check if the parent_post_id is in the $this->post_id_tracker array. If match then update the $new_post['ID'] with the new post id
-			if ( ! empty( $parent_post_id ) && isset( $this->post_id_tracker[ $parent_post_id ] ) ) {
-				$new_parent_post_id = $this->post_id_tracker[ $parent_post_id ];
-
-				$field['field_meta_key'] = KIRKI_CONTENT_MANAGER_PREFIX . '_field_' . $new_parent_post_id . '_' . $field_id;
+			// Only import a reference when its item, the referenced item and the collection were all imported.
+			// Otherwise it would keep the source site's IDs: they don't exist here (e.g. deleted when the same
+			// template is imported again, which fails the table's foreign key), or they belong to unrelated posts.
+			// This happens for references of items or collections that aren't in the template (not published).
+			if ( '' === $field_id || ! isset( $this->post_id_tracker[ $post_id ], $this->post_id_tracker[ $ref_post_id ], $this->post_id_tracker[ $parent_post_id ] ) ) {
+				continue;
 			}
+
+			$field['post_id']        = $this->post_id_tracker[ $post_id ];
+			$field['ref_post_id']    = $this->post_id_tracker[ $ref_post_id ];
+			$field['field_meta_key'] = KIRKI_CONTENT_MANAGER_PREFIX . '_field_' . $this->post_id_tracker[ $parent_post_id ] . '_' . $field_id;
 
 			// Add the updated field to the array
 			$updated_ref_fields[] = $field;
@@ -1064,7 +1059,7 @@ class TemplateImport {
 				}
 				return array( $key, $v );
 			case '_wp_page_template':
-				return array( $key, HelperFunctions::get_kirki_full_canvas_template_path() );
+				return array( $key, Canvas::get_full_canvas_template_path() );
 
 			case 'kirki_variable_mode':
 				return array( $key, '' );// TODO: need to get template mode or selected mode by user
@@ -1188,7 +1183,7 @@ class TemplateImport {
 				if ( isset( $this->post_id_tracker[ $post_parent ] ) ) {
 					$post_parent = $this->post_id_tracker[ $post_parent ];
 				}
-				$condition['category'] = ContentManagerHelper::get_child_post_post_type_value( $post_parent );
+				$condition['category'] = ContentManagerSupport::get_child_post_post_type_value( $post_parent );
 				if ( isset( $condition['apply'], $condition['apply']['to'] ) ) {
 					$condition['apply']['to'] = $this->post_id_tracker[ $condition['apply']['to'] ];
 				}
@@ -1196,7 +1191,7 @@ class TemplateImport {
 				$post_parent = str_replace( 'kirki_cm_', '', $condition['post_type'] );
 				if ( isset( $this->post_id_tracker[ $post_parent ] ) ) {
 					$post_parent            = $this->post_id_tracker[ $post_parent ];
-					$condition['post_type'] = ContentManagerHelper::get_child_post_post_type_value( $post_parent );
+					$condition['post_type'] = ContentManagerSupport::get_child_post_post_type_value( $post_parent );
 				}
 			}
 			$conditions[ $key ] = $condition;
@@ -1261,7 +1256,7 @@ class TemplateImport {
 				foreach ( $new_post['children'] as $key => $child ) {
 					$child['post_parent'] = $new_post_id;
 					if ( str_contains( $child['post_type'], 'kirki_cm_' ) ) {
-						$child['post_type'] = ContentManagerHelper::get_child_post_post_type_value( $new_post_id );
+						$child['post_type'] = ContentManagerSupport::get_child_post_post_type_value( $new_post_id );
 					}
 					$this->insert_single_post( $child );
 				}
@@ -1290,7 +1285,7 @@ class TemplateImport {
 	}
 
 	private function upload_file( $asset_item ) {
-		$temp_folder_path = HelperFunctions::get_temp_folder_path();
+		$temp_folder_path = FileHandler::get_temp_folder_path();
 		$asset_name       = basename( $asset_item['url'] );
 		$source_file_path = $temp_folder_path . '/assets/' . $asset_name;
 
@@ -1357,7 +1352,7 @@ class TemplateImport {
 				$post_parent = str_replace( 'kirki_cm_', '', $dc['type'] );
 
 				if ( isset( $this->post_id_tracker[ $post_parent ] ) ) {
-					$dc['type'] = ContentManagerHelper::get_child_post_post_type_value( $this->post_id_tracker[ $post_parent ] );
+					$dc['type'] = ContentManagerSupport::get_child_post_post_type_value( $this->post_id_tracker[ $post_parent ] );
 				}
 
 				if ( isset( $dc['filters'] ) ) {

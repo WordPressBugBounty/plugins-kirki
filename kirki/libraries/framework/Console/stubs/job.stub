@@ -1,0 +1,33 @@
+<?php
+
+namespace {{namespace}};
+
+use Framework\Contracts\ShouldQueue;
+use Framework\Queue\Concerns\Queueable;
+use Framework\Queue\Concerns\SerializesModels;
+
+class {{class_name}} implements ShouldQueue
+{
+    use Queueable;
+    use SerializesModels;
+
+    /**
+     * Create a new job instance.
+     *
+     * Saved models and model collections on properties are stored as their
+     * IDs and fetched fresh when the job runs. Anything else, a WP_Post
+     * included, is frozen as it was at dispatch: pass its ID instead.
+     */
+    public function __construct()
+    {
+        //
+    }
+
+    /**
+     * Execute the job.
+     */
+    public function handle()
+    {
+        //
+    }
+}

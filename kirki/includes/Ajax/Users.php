@@ -4,6 +4,8 @@ namespace Kirki\Ajax;
 
 use Kirki\HelperFunctions;
 
+use function Kirki\Framework\user;
+
 class Users {
 	/**
 	 * Get users data based on the query
@@ -59,7 +61,7 @@ class Users {
 	 * @return array
 	 */
 	public static function hide_private_fields( $users ) {
-		if ( HelperFunctions::user_has_post_edit_access() || current_user_can( 'list_users' ) || empty( $users['data'] ) ) {
+		if ( user()->has_edit_access() || current_user_can( 'list_users' ) || empty( $users['data'] ) ) {
 			return $users;
 		}
 

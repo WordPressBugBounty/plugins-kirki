@@ -15,6 +15,7 @@ use Kirki\Framework\Validation\ValidationRule;
 use InvalidArgumentException;
 use function Kirki\Framework\deep_get;
 use function Kirki\Framework\Polyfill\array_first;
+use function Kirki\Framework\throw_if;
 \defined('ABSPATH') || exit;
 class RequiredUnlessRule extends ValidationRule
 {
@@ -66,9 +67,7 @@ class RequiredUnlessRule extends ValidationRule
         $value = \array_slice($arguments, 1);
         if (!$other instanceof Closure) {
             $other = function () use($other, $value) {
-                if (empty($value)) {
-                    throw new InvalidArgumentException('The second argument must be a non-empty string.');
-                }
+                throw_if(empty($value), 'The second argument must be a non-empty string.', InvalidArgumentException::class);
                 $data = deep_get($this->data, (string) $other);
                 if (\count($value) > 1) {
                     return \in_array($data, $value);

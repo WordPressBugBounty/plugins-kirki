@@ -984,7 +984,7 @@ class PageManager
 	 * 
 	 * @return string
 	 */
-	private function normalize_style_block_name(string $string)
+	public function normalize_style_block_name(string $string)
 	{
 		$class_name = strtolower(str_replace(' ', '-', trim($string)));
 
@@ -1076,7 +1076,9 @@ class PageManager
 			}
 		}
 
-		return PostMeta::get_meta_value($page->ID, PageMetaKeys::VARIABLE_MODE, 'inherit');
+		$page_id = is_numeric($page) ? $page : $page->ID;
+
+		return PostMeta::get_meta_value($page_id, PageMetaKeys::VARIABLE_MODE, 'inherit');
 	}
 
 	/**

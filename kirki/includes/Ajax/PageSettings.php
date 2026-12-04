@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use Kirki\API\ContentManager\ContentManagerHelper;
+use Kirki\App\Utils\PostUtil;
 use Kirki\HelperFunctions;
 
 
@@ -19,76 +20,6 @@ use Kirki\HelperFunctions;
  * PageSettings API Class
  */
 class PageSettings {
-
-	/**
-	 * Save page settings data
-	 *
-	 * @return void wp_send_json
-	 * @deprecated
-	 * @see Kirki\App\Services\PageSettingsService::update_page_settings()
-	 */
-	public static function save_page_setting_data() {
-		//phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$id = (int) HelperFunctions::sanitize_text( isset( $_POST['id'] ) ? $_POST['id'] : '' );
-		//phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$page_name = HelperFunctions::sanitize_text( isset( $_POST['page_title'] ) ? $_POST['page_title'] : null );
-		//phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$slug = HelperFunctions::sanitize_text( isset( $_POST['slug'] ) ? $_POST['slug'] : null );
-		//phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$post_status = HelperFunctions::sanitize_text( isset( $_POST['post_status'] ) ? $_POST['post_status'] : null );
-		//phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$page_desc = HelperFunctions::sanitize_text( isset( $_POST['page_description'] ) ? $_POST['page_description'] : '' );
-		$featured_image_url = HelperFunctions::sanitize_text( isset( $_POST['featured_image'] ) ? $_POST['featured_image'] : '' );
-		//phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated,WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$seo_settings = json_decode( stripslashes( $_POST['seo_settings'] ), true );
-		//phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated,WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$custom_code = json_decode( stripslashes( $_POST['custom_code'] ), true );
-
-		$the_post = array(
-			'ID'           => $id,
-			'post_title'   => $page_name,
-			'post_name'    => $slug,
-			'post_excerpt' => $page_desc,
-		);
-
-		if ( $post_status ) {
-			$the_post['post_status'] = $post_status;
-		}
-
-		$post_id = wp_update_post( $the_post );
-
-		update_post_meta( $id, KIRKI_PAGE_SEO_SETTINGS_META_KEY, $seo_settings );
-		update_post_meta( $id, KIRKI_PAGE_CUSTOM_CODE, $custom_code );
-		
-		$image_id = attachment_url_to_postid($featured_image_url);
-
-		if ($image_id > 0) {
-			set_post_thumbnail($post_id, (int) $image_id);
-		} else {
-			delete_post_thumbnail($post_id);
-		}
-		
-
-		$the_post       = get_post( $post_id );
-		$the_post_perma = get_permalink( $id );
-
-		wp_send_json(
-			array(
-				'page_title'      => $the_post->post_title,
-				'slug'            => $the_post->post_name,
-				'page_description' => $the_post->post_excerpt,
-				'post_status'     => $the_post->post_status,
-				'post_url'        => str_replace( get_http_origin(), '', $the_post_perma ),
-				// NB: These are sent debugging purpose, please don't remove them without being sure.
-				'page_full_url'   => $the_post_perma,
-				'home_url'        => home_url(),
-				'origin'          => get_http_origin(),
-				'site_url'        => site_url(),
-			)
-		);
-
-		die();
-	}
 
 	/**
 	 * Get page settings data
@@ -144,7 +75,7 @@ class PageSettings {
 	 * @return void wp_send_json
 	 */
 	public static function get_custom_code() {
-		$post_id = HelperFunctions::get_post_id_if_possible_from_url();
+		$post_id = PostUtil::get_post_id_from_url();
 
 		$custom_code_post_meta = get_post_meta( $post_id, KIRKI_PAGE_CUSTOM_CODE, true );
 
@@ -155,25 +86,6 @@ class PageSettings {
 		die();
 	}
 
-	/**
-	 * Save custom code
-	 *
-	 * @return void wp_send_json
-	 * 
-	 * @deprecated
-	 * @see Kirki\App\Services\PageSettingsService::update_page_custom_code()
-	 */
-	public static function save_custom_code() {
-		$post_id = HelperFunctions::get_post_id_if_possible_from_url();
-		//phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated,WordPress.Security.NonceVerification.Missing,WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.MissingUnslash,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$custom_code = json_decode( stripslashes( $_POST['custom_code'] ), true );
-
-		update_post_meta( $post_id, KIRKI_PAGE_CUSTOM_CODE, $custom_code );
-
-		wp_send_json( true );
-
-		die();
-	}
 
 	/**
 	 * Get SEO data

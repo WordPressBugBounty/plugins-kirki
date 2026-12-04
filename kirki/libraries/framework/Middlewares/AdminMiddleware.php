@@ -17,6 +17,7 @@ use Kirki\Framework\Exceptions\AuthorizationException;
 use Kirki\Framework\Http\Response;
 use Kirki\Framework\Wordpress\Constants\Capabilities;
 use function Kirki\Framework\message;
+use function Kirki\Framework\throw_anyway;
 class AdminMiddleware implements Middleware
 {
     /**
@@ -37,6 +38,6 @@ class AdminMiddleware implements Middleware
             $request->from_admin_middleware = 'from_admin_middleware';
             return $next($request);
         }
-        throw new AuthorizationException(message('auth.admin_required'), Response::FORBIDDEN);
+        throw_anyway(message('auth.admin_required'), AuthorizationException::class, Response::FORBIDDEN);
     }
 }

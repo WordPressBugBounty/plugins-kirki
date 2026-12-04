@@ -16,6 +16,7 @@ use Kirki\API\ContentManager\ContentManagerHelper;
 use Kirki\Frontend\Preview\Utils;
 use Kirki\HelperFunctions;
 
+use function Kirki\Framework\user;
 use function PHPSTORM_META\map;
 
 /**
@@ -121,7 +122,7 @@ class DynamicContent {
 				}
 				// Builder users need every user field to design; read-only viewers (preview token)
 				// only get their own record.
-				if ( (int) $user_id !== get_current_user_id() && ! HelperFunctions::user_has_post_edit_access() && ! current_user_can( 'list_users' ) ) {
+				if ( (int) $user_id !== get_current_user_id() && ! user()->has_edit_access() && ! current_user_can( 'list_users' ) ) {
 					return '';
 				}
 				$dynamic_options = array();

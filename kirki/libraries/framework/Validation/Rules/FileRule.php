@@ -17,6 +17,7 @@ use Kirki\Framework\Supports\Arr;
 use Kirki\Framework\Validation\ValidationRule;
 use Kirki\Framework\Supports\Str;
 use InvalidArgumentException;
+use function Kirki\Framework\throw_anyway;
 /**
  * File rule class.
  * 
@@ -218,7 +219,7 @@ class FileRule extends ValidationRule
             case Str::ends_with($size, 'tb'):
                 return $value * 1024 * 1024 * 1024;
             default:
-                throw new InvalidArgumentException('Invalid file size: ' . $size);
+                throw_anyway('Invalid file size: ' . $size, InvalidArgumentException::class);
         }
     }
     /**
@@ -278,7 +279,7 @@ class FileRule extends ValidationRule
         if (\is_string($value)) {
             return new FilesystemFile($value, \false);
         }
-        throw new InvalidArgumentException('Invalid file value: ' . $value);
+        throw_anyway('Invalid file value: ' . $value, InvalidArgumentException::class);
     }
     /**
      * Get the error message.

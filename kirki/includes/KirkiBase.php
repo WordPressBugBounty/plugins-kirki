@@ -82,5 +82,7 @@ if ( ! class_exists( 'KirkiBase' ) ) {
 			new PluginDeactivateEvents();
 		}
 
+		protected abstract function get_plugin_file();
+
 	}
 }

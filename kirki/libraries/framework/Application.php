@@ -19,16 +19,29 @@ use Kirki\Framework\Console\CommandManager;
 use Kirki\Framework\Console\Commands\FreshCommand;
 use Kirki\Framework\Console\Commands\MakeClassCommand;
 use Kirki\Framework\Console\Commands\MakeControllerCommand;
+use Kirki\Framework\Cache\CacheManager;
+use Kirki\Framework\Cache\CacheServiceProvider;
+use Kirki\Framework\RateLimiting\RateLimiter;
+use Kirki\Framework\RateLimiting\RateLimiterServiceProvider;
+use Kirki\Framework\Queue\QueueManager;
+use Kirki\Framework\Console\Commands\ClearCacheCommand;
+use Kirki\Framework\Console\Commands\ForgetCacheCommand;
+use Kirki\Framework\Console\Commands\GcCacheCommand;
 use Kirki\Framework\Console\Commands\MakeMigrationCommand;
 use Kirki\Framework\Console\Commands\MakeModelCommand;
 use Kirki\Framework\Console\Commands\MakeProviderCommand;
 use Kirki\Framework\Console\Commands\MakeRequestCommand;
 use Kirki\Framework\Console\Commands\MakeSeederCommand;
+use Kirki\Framework\Console\Commands\MakeJobCommand;
+use Kirki\Framework\Console\Commands\QueueTableCommand;
 use Kirki\Framework\Console\Commands\MigrateCommand;
+use Kirki\Framework\Console\Commands\RollbackCommand;
 use Kirki\Framework\Console\Commands\SeedCommand;
+use Kirki\Framework\Console\Commands\StatusCommand;
 use Kirki\Framework\Database\Connection\DatabaseManager;
 use Kirki\Framework\Database\Schema\SchemaManager;
 use Kirki\Framework\Managers\CookieManager;
+use Kirki\Framework\Managers\SessionManager;
 use Kirki\Framework\Managers\EventManager;
 use Kirki\Framework\Managers\LogManager;
 use Kirki\Framework\Managers\OptionManager;
@@ -44,10 +57,12 @@ use Kirki\Framework\Supports\Facades\Command;
 use Kirki\Framework\Supports\Facades\File;
 use Kirki\Framework\Supports\Str;
 use Kirki\Framework\Supports\Traits\Macroable;
-use Exception;
 use Kirki\Framework\Supports\Arr;
 use InvalidArgumentException;
 use RuntimeException;
+use function Kirki\Framework\throw_anyway;
+use function Kirki\Framework\throw_if;
+use function Kirki\Framework\throw_unless;
 class Application extends Container
 {
     use Macroable;
@@ -253,6 +268,8 @@ class Application extends Container
     protected function register_base_service_providers()
     {
         $this->register(new FileSystemServiceProvider($this));
+        $this->register(new CacheServiceProvider($this));
+        $this->register(new RateLimiterServiceProvider($this));
         $this->register(new CoreServiceProvider($this));
         $this->register(new HookServiceProvider($this));
     }
@@ -265,7 +282,7 @@ class Application extends Container
      */
     protected function register_base_cli_commands()
     {
-        $commands = ['make:migration' => MakeMigrationCommand::class, 'migrate' => MigrateCommand::class, 'make:model' => MakeModelCommand::class, 'make:controller' => MakeControllerCommand::class, 'make:request' => MakeRequestCommand::class, 'make:seeder' => MakeSeederCommand::class, 'db:seed' => SeedCommand::class, 'migrate:fresh' => FreshCommand::class, 'make:provider' => MakeProviderCommand::class, 'make:class' => MakeClassCommand::class];
+        $commands = ['make:migration' => MakeMigrationCommand::class, 'migrate' => MigrateCommand::class, 'make:model' => MakeModelCommand::class, 'make:controller' => MakeControllerCommand::class, 'make:request' => MakeRequestCommand::class, 'make:seeder' => MakeSeederCommand::class, 'db:seed' => SeedCommand::class, 'migrate:fresh' => FreshCommand::class, 'migrate:rollback' => RollbackCommand::class, 'migrate:status' => StatusCommand::class, 'make:provider' => MakeProviderCommand::class, 'make:class' => MakeClassCommand::class, 'cache:clear' => ClearCacheCommand::class, 'cache:forget' => ForgetCacheCommand::class, 'cache:gc' => GcCacheCommand::class, 'queue:table' => QueueTableCommand::class, 'make:job' => MakeJobCommand::class];
         foreach ($commands as $command => $class) {
             Command::register($command, $class);
         }
@@ -279,7 +296,7 @@ class Application extends Container
      */
     protected function register_base_aliases()
     {
-        foreach (['db' => DatabaseManager::class, 'schema' => SchemaManager::class, 'option' => OptionManager::class, 'policy' => PolicyManager::class, 'event' => EventManager::class, 'log' => LogManager::class, 'cookie' => CookieManager::class, 'client-request' => ClientRequest::class, 'command' => CommandManager::class, RequestContract::class => Request::class, 'request' => Request::class] as $key => $abstract) {
+        foreach (['cache' => CacheManager::class, 'queue' => QueueManager::class, 'limiter' => RateLimiter::class, 'db' => DatabaseManager::class, 'schema' => SchemaManager::class, 'option' => OptionManager::class, 'policy' => PolicyManager::class, 'event' => EventManager::class, 'log' => LogManager::class, 'cookie' => CookieManager::class, 'session' => SessionManager::class, 'client-request' => ClientRequest::class, 'command' => CommandManager::class, RequestContract::class => Request::class, 'request' => Request::class] as $key => $abstract) {
             $this->alias($key, $abstract);
         }
     }
@@ -403,9 +420,7 @@ class Application extends Container
      */
     public function use_routing(string $path)
     {
-        if (!\file_exists($path)) {
-            throw new Exception("Route file not found: {$path}");
-        }
+        throw_unless(\file_exists($path), "Route file not found: {$path}");
         include $path;
         return $this;
     }
@@ -768,9 +783,7 @@ class Application extends Container
             return $this;
         }
         foreach ($providers as $provider) {
-            if (!\class_exists($provider) || !\is_subclass_of($provider, ServiceProvider::class)) {
-                throw new InvalidArgumentException(\sprintf('Class %s must be a subclass of %s.', $provider, ServiceProvider::class));
-            }
+            throw_if(!\class_exists($provider) || !\is_subclass_of($provider, ServiceProvider::class), \sprintf('Class %s must be a subclass of %s.', $provider, ServiceProvider::class), InvalidArgumentException::class);
             $this->register(new $provider($this));
         }
         return $this;
@@ -886,9 +899,7 @@ class Application extends Container
             return $this->namespace_paths[$relative_path];
         }
         $composer = File::json($this->base_path('composer.json'));
-        if (empty($composer['autoload']['psr-4'])) {
-            throw new RuntimeException('The composer must have a PSR-4 autoload configuration.');
-        }
+        throw_if(empty($composer['autoload']['psr-4']), 'The composer must have a PSR-4 autoload configuration.', RuntimeException::class);
         $resolved_path = $this->base_path($relative_path);
         $target = \realpath($resolved_path);
         if ($target === \false) {
@@ -904,7 +915,7 @@ class Application extends Container
                 }
             }
         }
-        throw new RuntimeException(\sprintf('Unable to detect namespace for path [%s].', $relative_path));
+        throw_anyway(\sprintf('Unable to detect namespace for path [%s].', $relative_path), RuntimeException::class);
     }
     /**
      * Set the application mode.

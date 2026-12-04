@@ -13,14 +13,19 @@ namespace Kirki\Framework\Routing;
 \defined('ABSPATH') || exit;
 use Kirki\Framework\Http\JsonResponse;
 use Kirki\Framework\Http\RedirectResponse;
+use Kirki\Framework\Http\Request;
+use Kirki\Framework\Http\Superglobals;
 use Kirki\Framework\Managers\CookieManager;
+use Kirki\Framework\Managers\SessionManager;
 use Kirki\Framework\Route;
 use Kirki\Framework\Sanitizer;
 use Kirki\Framework\SiteExceptionHandler;
 use Kirki\Framework\View\TemplateEngine;
 use Kirki\Framework\View\View;
 use Kirki\Framework\View\ViewContext;
+use Kirki\Framework\Wordpress\ActionHook;
 use Kirki\Framework\Wordpress\Constants\HookNames;
+use Kirki\Framework\Wordpress\FilterHook;
 use Exception;
 use function Kirki\Framework\app;
 class SiteRouter
@@ -114,11 +119,11 @@ class SiteRouter
         }
         $this->hooked = \true;
         if ($this->routing_method === Route::ROUTING_PARSE_REQUEST) {
-            add_action('parse_request', [$this, 'intercept_parse_request']);
+            ActionHook::add('parse_request', [$this, 'intercept_parse_request']);
             return;
         }
         $this->register_rewrite_rules();
-        add_filter('query_vars', [$this, 'register_query_vars']);
+        FilterHook::add('query_vars', [$this, 'register_query_vars']);
     }
     /**
      * Flush rewrite rules after registering them.
@@ -223,7 +228,7 @@ class SiteRouter
      */
     public function intercept_parse_request($wp)
     {
-        $path = isset($wp->request) && $wp->request !== '' ? \trim((string) $wp->request, '/') : $this->resolve_request_path();
+        $path = isset($wp->request) && $wp->request !== '' ? \trim((string) $wp->request, '/') : Request::resolve_request_path(Superglobals::server());
         foreach ($this->routes as $id => $route) {
             if ($route->get_match_using() === Route::MATCH_PAGE) {
                 continue;
@@ -237,7 +242,7 @@ class SiteRouter
                 $query_vars[$this->query_var_name($name)] = $matches[$index + 1] ?? '';
             }
             $wp->query_vars = $query_vars;
-            add_filter('redirect_canonical', '__return_false');
+            FilterHook::add('redirect_canonical', '__return_false');
             return;
         }
     }
@@ -261,6 +266,10 @@ class SiteRouter
     /**
      * Dispatch matched routes registered on the template_include filter.
      *
+     * The session is saved and queued cookies are emitted before the template
+     * path is handed back, because WordPress includes that file straight away
+     * and output leaves no further opportunity to send headers.
+     *
      * @param string $template Default template path from WordPress.
      * @param int $priority Hook priority being handled.
      *
@@ -277,6 +286,7 @@ class SiteRouter
         $route = $match['route'];
         $params = $match['params'];
         if ($route->get_redirect() !== null) {
+            $this->flush_queued_cookies();
             $this->send_route_redirect($route, $params);
         }
         if ($route->get_template() !== null && $route->get_action() === null) {
@@ -284,6 +294,7 @@ class SiteRouter
             if ($file === '') {
                 SiteExceptionHandler::handle(new Exception('Template not found: ' . $route->get_template(), 500));
             }
+            $this->flush_queued_cookies();
             return $file;
         }
         try {
@@ -293,7 +304,16 @@ class SiteRouter
                 $engine = app(TemplateEngine::class);
                 $resolved = $engine->resolve_path($path);
                 if ($resolved !== '') {
-                    app(ViewContext::class)->prepare($result, (string) $route->get_name(), $resolved);
+                    $view_context = app(ViewContext::class);
+                    $view_context->prepare($result, (string) $route->get_name(), $resolved);
+                    $master_layout = $result->get_master_layout();
+                    if ($master_layout !== null) {
+                        $view_context->set_active_attribute('master_layout', $master_layout);
+                    }
+                    // WordPress includes the returned path immediately after this
+                    // filter, which starts output. This is the last point at which
+                    // the identifier cookie can still be sent.
+                    $this->flush_queued_cookies();
                     if ($result->uses_layout()) {
                         return $engine->layout_wrapper_path();
                     }
@@ -301,6 +321,7 @@ class SiteRouter
                 }
             }
             if (\is_string($result) && $result !== '' && \file_exists($result)) {
+                $this->flush_queued_cookies();
                 return $result;
             }
             SiteExceptionHandler::handle(new Exception('Site route template_include callback must return a valid template file path.', 500));
@@ -327,12 +348,12 @@ class SiteRouter
         }
         $this->registered_hooks[$key] = \true;
         if ($hook_name === HookNames::TEMPLATE_INCLUDE) {
-            add_filter(HookNames::TEMPLATE_INCLUDE, function ($template) use($priority) {
+            FilterHook::add(HookNames::TEMPLATE_INCLUDE, function ($template) use($priority) {
                 return $this->handle_template_include($template, $priority);
             }, $priority);
             return;
         }
-        add_action(HookNames::TEMPLATE_REDIRECT, function () use($priority) {
+        ActionHook::add(HookNames::TEMPLATE_REDIRECT, function () use($priority) {
             $this->handle_template_redirect($priority);
         }, $priority);
     }
@@ -355,8 +376,7 @@ class SiteRouter
         if ($route === null) {
             return null;
         }
-        // phpcs:ignore Framework.NamingConventions.SnakeCaseVariable.NotSnakeCase
-        $method = \strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+        $method = Request::resolve_method(Superglobals::server());
         if (\strtoupper($route->get_method()) !== $method) {
             SiteExceptionHandler::handle(new Exception('Method Not Allowed', 405));
         }
@@ -440,6 +460,9 @@ class SiteRouter
      */
     protected function flush_queued_cookies()
     {
+        // Saving first is required, not cosmetic: starting or changing the
+        // session queues the identifier cookie that this flush emits.
+        app(SessionManager::class)->save();
         app(CookieManager::class)->flush_queued_cookies();
     }
     /**
@@ -503,6 +526,25 @@ class SiteRouter
         return $params;
     }
     /**
+     * Get the matched route by checking current endpoint and request method.
+     *
+     * @param Route $route The route to get the matched route for.
+     *
+     * @return Route
+     *
+     * @since 1.0.0
+     */
+    protected function get_matched_route(Route $route)
+    {
+        $request_method = Request::resolve_method(Superglobals::server());
+        foreach ($this->routes as $route_entry) {
+            if ($route_entry->get_endpoint() === $route->get_endpoint() && \strtoupper($route_entry->get_method()) === $request_method) {
+                return $route_entry;
+            }
+        }
+        return $route;
+    }
+    /**
      * Find a path-matched route for the current request and hook context.
      *
      * @param string $expected_hook_name Expected dispatch hook name.
@@ -519,6 +561,7 @@ class SiteRouter
             return null;
         }
         $route = $this->routes[$id];
+        $route = $this->get_matched_route($route);
         if ($route->get_match_using() !== Route::MATCH_PATH) {
             return null;
         }
@@ -551,6 +594,7 @@ class SiteRouter
                 continue;
             }
             if ($this->resolve_page_id($route->get_endpoint()) === $current_page_id) {
+                $route = $this->get_matched_route($route);
                 return $route;
             }
         }
@@ -607,24 +651,6 @@ class SiteRouter
         }, $redirect['url']);
         wp_safe_redirect($url, $redirect['status']);
         exit;
-    }
-    /**
-     * Resolve the current request path relative to the site home path.
-     *
-     * @return string
-     *
-     * @since 1.0.0
-     */
-    protected function resolve_request_path()
-    {
-        // phpcs:ignore Framework.NamingConventions.SnakeCaseVariable.NotSnakeCase
-        $request_uri = isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '';
-        $path = (string) \parse_url($request_uri, \PHP_URL_PATH);
-        $home_path = (string) \parse_url(home_url(), \PHP_URL_PATH);
-        if ($home_path !== '' && $home_path !== '/' && \strpos($path, $home_path) === 0) {
-            $path = \substr($path, \strlen($home_path));
-        }
-        return \trim($path, '/');
     }
     /**
      * Build a stable internal route id.

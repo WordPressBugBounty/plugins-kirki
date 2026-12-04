@@ -7,7 +7,12 @@
 
 namespace Kirki;
 
-use Kirki\API\ContentManager\ContentManagerHelper;
+use Kirki\App\Constants\PostTypes;
+use Kirki\App\Services\CollectionService;
+use Kirki\App\Supports\ContentManager as ContentManagerSupport;
+use Kirki\App\Utils\PostUtil;
+
+use function Kirki\Framework\app;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -74,7 +79,7 @@ class ContentManager {
 			$value        = isset( $dynamic_content['value'] ) ? $dynamic_content['value'] : '';
 			$cm_post_id   = isset( $dynamic_content['cm_post_id'] ) ? $dynamic_content['cm_post_id'] : '';
 
-			$meta_key = ContentManagerHelper::get_child_post_meta_key_using_field_id( $cm_post_id, $ref_field_id );
+			$meta_key = ContentManagerSupport::get_child_post_meta_key_using_field_id( $cm_post_id, $ref_field_id );
 
 
 
@@ -109,7 +114,7 @@ class ContentManager {
 			return array();
 		}
 
-		$cm_ref_field_meta_key = ContentManagerHelper::get_child_post_meta_key_using_field_id( $post_parent_post->ID, $name );
+		$cm_ref_field_meta_key = ContentManagerSupport::get_child_post_meta_key_using_field_id( $post_parent_post->ID, $name );
 
 		$results = $wpdb->get_results( $wpdb->prepare( "SELECT ref_post_id FROM {$wpdb->prefix}kirki_cm_reference WHERE post_id=%d AND field_meta_key=%s", $args['post_parent'], $cm_ref_field_meta_key ) );
 
@@ -136,7 +141,7 @@ class ContentManager {
 		$data_posts = array();
 
 		if ( $post_parent_post && isset( $post_parent_post->ID ) ) {
-			$cm_gallery_field_meta_key = ContentManagerHelper::get_child_post_meta_key_using_field_id( $post_parent_post->ID, $name );
+			$cm_gallery_field_meta_key = ContentManagerSupport::get_child_post_meta_key_using_field_id( $post_parent_post->ID, $name );
 
 			$value = get_post_meta( $post->ID, $cm_gallery_field_meta_key, true );
 
@@ -155,20 +160,17 @@ class ContentManager {
 		);
 	}
 
-	public function register_parent_post_type( $request ) {
-		$args           = array(
-			'page' => HelperFunctions::sanitize_text( isset( $request['page'] ) ? $request['page'] : 1 ),
-		);
-		$all_post_types = ContentManagerHelper::get_all_post_types( $args );
-		foreach ( $all_post_types as $key => $post_type ) {
+	public function register_parent_post_type() {
+		$all_post_types = app( CollectionService::class )->get_all_for_registration();
+		foreach ( $all_post_types as $post_type ) {
 			$args = array(
 				'public'  => true,
 				'show_ui' => false,
-				'label'   => $post_type['post_title'],
+				'label'   => $post_type['title'],
 				// Add other arguments as needed
-				'rewrite' => array( 'slug' => $post_type['post_name'] ), // Define the slug for parent posts
+				'rewrite' => array( 'slug' => $post_type['slug'] ), // Define the slug for parent posts
 			);
-			register_post_type( ContentManagerHelper::get_child_post_post_type_value( $post_type['ID'] ), $args );
+			register_post_type( ContentManagerSupport::get_child_post_post_type_value( $post_type['id'] ), $args );
 		}
 	}
 
@@ -194,7 +196,7 @@ class ContentManager {
 		$child_slug  = isset( $path_parts[1] ) ? $path_parts[1] : '';
 
 		if ( ! $child_slug ) {
-			$post_id = HelperFunctions::get_post_id_if_possible_from_url();
+			$post_id = PostUtil::get_post_id_from_url();
 			if ( $post_id ) {
 				$post = get_post( $post_id );
 				if ( $post ) {
@@ -209,7 +211,7 @@ class ContentManager {
 
 		// TODO: Need to check ?p=post_id for draft post preview.
 		// Check if the URL corresponds to a parent post
-		$parent_post = get_page_by_path( $parent_slug, OBJECT, ContentManagerHelper::PARENT_POST_TYPE );
+		$parent_post = get_page_by_path( $parent_slug, OBJECT, PostTypes::CONTENT_MANAGER );
 		if ( $parent_post ) {
 			// This is a parent post
 			$wp->query_vars[ KIRKI_CONTENT_MANAGER_PREFIX . '_parent_post' ] = $parent_post->ID;
@@ -217,7 +219,7 @@ class ContentManager {
 			// Check if the URL corresponds to a child post
 			if ( ! empty( $child_slug ) ) {
 				$args  = array(
-					'post_type'      => ContentManagerHelper::get_child_post_post_type_value( $parent_post->ID ), // Replace 'your_post_type' with your actual post type
+					'post_type'      => ContentManagerSupport::get_child_post_post_type_value( $parent_post->ID ), // Replace 'your_post_type' with your actual post type
 					'posts_per_page' => 1, // Limit to one post
 					'name'           => $child_slug, // Replace 'your_post_name' with the post_name value
 					'post_parent'    => $parent_post->ID, // Replace 123 with the post parent ID

@@ -16,13 +16,17 @@ use Kirki\Framework\Contracts\Support\Arrayable;
 use Kirki\Framework\Sanitizer;
 use Kirki\Framework\Exceptions\AuthorizationException;
 use Kirki\Framework\Exceptions\ValidationException;
+use Kirki\Framework\Managers\SessionManager;
 use Kirki\Framework\Http\Concerns\InteractsWithFiles;
 use Kirki\Framework\Supports\Arr;
 use Kirki\Framework\Validation\Validator;
 use WP_REST_Request;
-use Kirki\Framework\Supports\Str;
 use InvalidArgumentException;
+use function Kirki\Framework\app;
+use function Kirki\Framework\config;
 use function Kirki\Framework\message;
+use function Kirki\Framework\throw_if;
+use function Kirki\Framework\throw_unless;
 use function Kirki\Framework\user;
 use function Kirki\Framework\value;
 /**
@@ -62,7 +66,15 @@ class Request implements RequestContract, Arrayable
      *
      * @since 1.0.0
      */
-    protected $headers;
+    protected $headers = [];
+    /**
+     * The server parameters the request was built from.
+     *
+     * @var array
+     *
+     * @since 1.0.0
+     */
+    protected $server = [];
     /**
      * The cookies sent by the client.
      *
@@ -167,9 +179,7 @@ class Request implements RequestContract, Arrayable
     public function __call(string $name, array $arguments)
     {
         $name = \strtolower($name);
-        if (!\in_array($name, static::$types, \true)) {
-            throw new BadMethodCallException(\sprintf('Method %s::%s does not exist.', static::class, $name));
-        }
+        throw_unless(\in_array($name, static::$types, \true), \sprintf('Method %s::%s does not exist.', static::class, $name), BadMethodCallException::class);
         $method_name = 'get_' . $name;
         return $this->{$method_name}(...$arguments);
     }
@@ -203,8 +213,7 @@ class Request implements RequestContract, Arrayable
         $this->headers = $request->get_headers();
         $this->route_params = $request->get_url_params();
         // WP_REST_Request carries no cookie params, so read them from the superglobal.
-        // phpcs:ignore Framework.NamingConventions.SnakeCaseVariable.NotSnakeCase
-        $this->cookies = $this->unslash_array($_COOKIE ?? []);
+        $this->cookies = Superglobals::cookie();
         return $this;
     }
     /**
@@ -216,8 +225,7 @@ class Request implements RequestContract, Arrayable
      */
     public static function capture()
     {
-        // phpcs:ignore Framework.NamingConventions.SnakeCaseVariable.NotSnakeCase
-        return (new static())->make_from_http($_GET, $_POST, $_FILES, $_SERVER, [], $_COOKIE);
+        return (new static())->make_from_http(Superglobals::query(), Superglobals::post(), Superglobals::files(), Superglobals::server(), [], Superglobals::cookie());
     }
     /**
      * Make a request instance from raw HTTP input arrays.
@@ -238,9 +246,10 @@ class Request implements RequestContract, Arrayable
         $query = $this->unslash_array($query);
         $body = $this->unslash_array($body);
         $this->attributes = \array_merge($query, $body, $route_params);
-        $this->method = \strtoupper($server['REQUEST_METHOD'] ?? 'GET');
-        $this->route = $this->resolve_request_path($server);
+        $this->method = static::resolve_method($server);
+        $this->route = static::resolve_request_path($server);
         $this->headers = $this->extract_headers($server);
+        $this->server = $server;
         $this->route_params = $route_params;
         $this->cookies = $this->unslash_array($cookies);
         $this->files = [];
@@ -305,17 +314,30 @@ class Request implements RequestContract, Arrayable
      *
      * @since 1.0.0
      */
-    protected function resolve_request_path(array $server)
+    public static function resolve_request_path(array $server)
     {
         $request_uri = isset($server['REQUEST_URI']) ? (string) $server['REQUEST_URI'] : '';
-        $path = (string) \parse_url($request_uri, \PHP_URL_PATH);
+        $path = (string) wp_parse_url($request_uri, \PHP_URL_PATH);
         if (\function_exists('home_url')) {
-            $home_path = (string) \parse_url(home_url(), \PHP_URL_PATH);
+            $home_path = (string) wp_parse_url(home_url(), \PHP_URL_PATH);
             if ($home_path !== '' && $home_path !== '/' && \strpos($path, $home_path) === 0) {
                 $path = \substr($path, \strlen($home_path));
             }
         }
         return \trim($path, '/');
+    }
+    /**
+     * Resolve the HTTP method from server parameters.
+     *
+     * @param array $server Server parameters.
+     *
+     * @return string
+     *
+     * @since 1.0.0
+     */
+    public static function resolve_method(array $server)
+    {
+        return \strtoupper($server['REQUEST_METHOD'] ?? 'GET');
     }
     /**
      * Extract HTTP headers from server parameters.
@@ -444,7 +466,7 @@ class Request implements RequestContract, Arrayable
     /**
      * Get the current user instance from the request.
      *
-     * @return \Framework\Wordpress\User
+     * @return \Kirki\Framework\Wordpress\User
      *
      * @since 1.0.0
      */
@@ -530,6 +552,81 @@ class Request implements RequestContract, Arrayable
         return $this->get_header($name, $default);
     }
     /**
+     * Set a single HTTP header on the request, replacing any existing values.
+     *
+     * Only the header bag changes. Server parameters, and therefore the client address resolved
+     * by `ip()`, are left alone so that a forwarded-address header set here cannot spoof it.
+     *
+     * @param string $name The name.
+     * @param mixed $value A scalar, an array of scalars, or null to remove the header.
+     *
+     * @return $this
+     *
+     * @throws InvalidArgumentException When the value is neither null, a scalar, nor an array of scalars.
+     *
+     * @since 3.3.4
+     */
+    public function set_header(string $name, $value)
+    {
+        if (\is_null($value)) {
+            return $this->remove_header($name);
+        }
+        $values = \is_array($value) ? \array_values($value) : [$value];
+        foreach ($values as $item) {
+            throw_unless(\is_scalar($item), \sprintf('The value of the "%s" header must be a scalar or an array of scalars.', $name), InvalidArgumentException::class);
+        }
+        $this->headers[$this->prepare_header_name($name)] = \array_map('strval', $values);
+        return $this;
+    }
+    /**
+     * Set several HTTP headers on the request, keeping headers that are not named.
+     *
+     * Each entry is applied as `set_header()` would apply it, in order, so an invalid entry
+     * throws after the entries before it have already been applied.
+     *
+     * @param array $headers The headers, keyed by name.
+     *
+     * @return $this
+     *
+     * @throws InvalidArgumentException When a value is neither null, a scalar, nor an array of scalars.
+     *
+     * @since 3.3.4
+     */
+    public function with_headers(array $headers)
+    {
+        foreach ($headers as $name => $value) {
+            $this->set_header((string) $name, $value);
+        }
+        return $this;
+    }
+    /**
+     * Remove an HTTP header from the request.
+     *
+     * @param string $name The name.
+     *
+     * @return $this
+     *
+     * @since 3.3.4
+     */
+    public function remove_header(string $name)
+    {
+        unset($this->headers[$this->prepare_header_name($name)]);
+        return $this;
+    }
+    /**
+     * Determine whether the request carries an HTTP header.
+     *
+     * @param string $name The name.
+     *
+     * @return bool
+     *
+     * @since 3.3.4
+     */
+    public function has_header(string $name)
+    {
+        return \array_key_exists($this->prepare_header_name($name), $this->headers);
+    }
+    /**
      * Get all cookies sent by the client.
      *
      * @return array<string,mixed>
@@ -573,6 +670,93 @@ class Request implements RequestContract, Arrayable
         return \array_key_exists($key, $this->cookies);
     }
     /**
+     * Get the session store.
+     *
+     * Session values are held by the store, never on the request attributes, so
+     * a stored value can never satisfy or override a validated input.
+     *
+     * @return SessionManager
+     *
+     * @since 1.0.0
+     */
+    public function session()
+    {
+        return app(SessionManager::class);
+    }
+    /**
+     * Get a value from the input flashed by the previous request.
+     *
+     * @param string|null $key The key, or null for every value.
+     * @param mixed $default The default when the key is absent.
+     *
+     * @return mixed
+     *
+     * @since 1.0.0
+     */
+    public function old(?string $key = null, $default = null)
+    {
+        return $this->session()->get_old_input($key, $default);
+    }
+    /**
+     * Flash this request's input so the next request can read it back.
+     *
+     * Sensitive fields and uploaded files are never flashed.
+     *
+     * @return $this
+     *
+     * @since 1.0.0
+     */
+    public function flash()
+    {
+        $this->session()->flash_input($this->flashable_input());
+        return $this;
+    }
+    /**
+     * Flash only the given input keys.
+     *
+     * @param array $keys The keys to flash.
+     *
+     * @return $this
+     *
+     * @since 1.0.0
+     */
+    public function flash_only(array $keys)
+    {
+        $input = $this->flashable_input();
+        $this->session()->flash_input(\array_intersect_key($input, \array_flip($keys)));
+        return $this;
+    }
+    /**
+     * Flash every input key except the given ones.
+     *
+     * @param array $keys The keys to exclude.
+     *
+     * @return $this
+     *
+     * @since 1.0.0
+     */
+    public function flash_except(array $keys)
+    {
+        $input = $this->flashable_input();
+        $this->session()->flash_input(\array_diff_key($input, \array_flip($keys)));
+        return $this;
+    }
+    /**
+     * Get the input that may safely be written to the session as old input.
+     *
+     * Reads the attributes only, so uploaded files are excluded by construction,
+     * then removes the fields the session is configured never to flash. Without
+     * this a failed submit would store a plaintext password in the session.
+     *
+     * @return array
+     *
+     * @since 1.0.0
+     */
+    public function flashable_input()
+    {
+        return $this->except($this->session()->get_never_flash());
+    }
+    /**
      * Get all input attributes.
      *
      * @param array|null $keys The keys to get.
@@ -605,9 +789,7 @@ class Request implements RequestContract, Arrayable
      */
     public function route($key, $default = null)
     {
-        if (empty($key)) {
-            throw new InvalidArgumentException('The route key is required.');
-        }
+        throw_if(empty($key), 'The route key is required.', InvalidArgumentException::class);
         return Arr::get($this->route_params, $key, $default);
     }
     /**
@@ -662,6 +844,151 @@ class Request implements RequestContract, Arrayable
         return $this->attributes;
     }
     /**
+     * Get the client's network address.
+     *
+     * The connecting address is used by default. Addresses forwarded by an upstream proxy are only
+     * consulted when the connecting address is a configured trusted proxy, because a caller can
+     * otherwise set those headers freely: trusting them unconditionally would let one client
+     * present itself as an unlimited number of distinct callers, which would defeat anything built
+     * on top of this, rate limiting included.
+     *
+     * @return string|null
+     *
+     * @since 1.0.0
+     */
+    public function ip()
+    {
+        $server = !empty($this->server) ? $this->server : Superglobals::server();
+        $remote = isset($server['REMOTE_ADDR']) ? \trim((string) $server['REMOTE_ADDR']) : null;
+        if (empty($remote) || !$this->is_trusted_proxy($remote)) {
+            return $remote ?: null;
+        }
+        return $this->forwarded_ip($server) ?: $remote;
+    }
+    /**
+     * Get the identifier of the authenticated user, if there is one.
+     *
+     * @return int|null
+     *
+     * @since 1.0.0
+     */
+    public function user_id()
+    {
+        if (!\function_exists('get_current_user_id')) {
+            return null;
+        }
+        $id = (int) get_current_user_id();
+        return $id > 0 ? $id : null;
+    }
+    /**
+     * Get the client address a trusted proxy forwarded.
+     *
+     * The leftmost entry of a forwarded chain is the original client. Entries that are themselves
+     * trusted proxies are skipped from the right, so a chain of known proxies resolves to the
+     * client rather than to the nearest hop. The leftmost entry is never skipped, because it is
+     * the client even when it looks like a proxy, which is what a wildcard trust list makes of
+     * every entry.
+     *
+     * @param array $server The server parameters.
+     *
+     * @return string|null
+     *
+     * @since 1.0.0
+     */
+    protected function forwarded_ip(array $server)
+    {
+        if (!empty($server['HTTP_CF_CONNECTING_IP'])) {
+            return \trim((string) $server['HTTP_CF_CONNECTING_IP']);
+        }
+        if (empty($server['HTTP_X_FORWARDED_FOR'])) {
+            return null;
+        }
+        $chain = \array_filter(\array_map('trim', \explode(',', (string) $server['HTTP_X_FORWARDED_FOR'])));
+        while (\count($chain) > 1 && $this->is_trusted_proxy(\end($chain))) {
+            \array_pop($chain);
+        }
+        $client = \end($chain);
+        return \false === $client || '' === $client ? null : $client;
+    }
+    /**
+     * Determine whether an address is a configured trusted proxy.
+     *
+     * The default is to trust nothing, so forwarded headers are ignored until a site opts in.
+     *
+     * @param string $ip The address to test.
+     *
+     * @return bool
+     *
+     * @since 1.0.0
+     */
+    protected function is_trusted_proxy(string $ip)
+    {
+        $proxies = $this->trusted_proxies();
+        if (empty($proxies)) {
+            return \false;
+        }
+        foreach ($proxies as $proxy) {
+            if ('*' === $proxy || $ip === $proxy) {
+                return \true;
+            }
+            if (\false !== \strpos($proxy, '/') && $this->ip_in_range($ip, $proxy)) {
+                return \true;
+            }
+        }
+        return \false;
+    }
+    /**
+     * Get the proxies whose forwarded address headers may be believed.
+     *
+     * @return array
+     *
+     * @since 1.0.0
+     */
+    protected function trusted_proxies()
+    {
+        $proxies = config('app.trusted_proxies');
+        if (empty($proxies)) {
+            return [];
+        }
+        return \is_array($proxies) ? $proxies : [$proxies];
+    }
+    /**
+     * Determine whether an address falls inside a CIDR range.
+     *
+     * Both address families are handled by comparing the leading bits of the packed addresses, so
+     * the same code covers IPv4 and IPv6.
+     *
+     * @param string $ip The address to test.
+     * @param string $range The range in CIDR notation.
+     *
+     * @return bool
+     *
+     * @since 1.0.0
+     */
+    protected function ip_in_range(string $ip, string $range)
+    {
+        [$subnet, $bits] = \explode('/', $range, 2);
+        $address = @\inet_pton($ip);
+        $network = @\inet_pton($subnet);
+        if (\false === $address || \false === $network || \strlen($address) !== \strlen($network)) {
+            return \false;
+        }
+        $bits = (int) $bits;
+        if ($bits < 0 || $bits > \strlen($address) * 8) {
+            return \false;
+        }
+        $whole = \intdiv($bits, 8);
+        $remainder = $bits % 8;
+        if ($whole > 0 && \strncmp($address, $network, $whole) !== 0) {
+            return \false;
+        }
+        if (0 === $remainder) {
+            return \true;
+        }
+        $mask = \chr(0xff << 8 - $remainder & 0xff);
+        return ($address[$whole] & $mask) === ($network[$whole] & $mask);
+    }
+    /**
      * Authorize the request.
      *
      * @return static
@@ -672,9 +999,7 @@ class Request implements RequestContract, Arrayable
      */
     public function authorize_request()
     {
-        if (!$this->authorize()) {
-            throw new AuthorizationException(message('auth.unauthorized_request'));
-        }
+        throw_unless($this->authorize(), message('auth.unauthorized_request'), AuthorizationException::class);
         return $this;
     }
     /**

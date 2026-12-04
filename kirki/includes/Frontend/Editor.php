@@ -11,12 +11,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
 
-use Kirki\Ajax\WpAdmin;
 use Kirki\App\Broadcasting\BroadcastManager;
 use Kirki\App\Broadcasting\Channel;
 use Kirki\App\Constants\CollaborationParent;
+use Kirki\App\Supports\PageUrl;
+use Kirki\App\Utils\PostUtil;
 use Kirki\HelperFunctions;
 use Kirki\Staging;
+use Kirki\App\Supports\Facades\Page as PageFacade;
 
 /**
  * Editor class for controlling editor page template and hooks
@@ -154,12 +156,12 @@ class Editor {
 		$screen = HelperFunctions::sanitize_text( isset( $_GET['screen'] ) ? $_GET['screen'] : '' );
 		$is_current_screen_dashboard = $screen === 'dashboard' ? true : false;
 
-    wp_enqueue_media();
+    	wp_enqueue_media();
 
 		wp_enqueue_script('kirki-editor', apply_filters('kirki_editor_script_url', KIRKI_ASSETS_URL . 'js/kirki-editor.min.js'), array( 'wp-i18n' ), $version, true );
 		wp_enqueue_script( 'kirki', KIRKI_ASSETS_URL . 'js/kirki.min.js', array( 'wp-i18n' ), $version, true );
 
-		$post_id = HelperFunctions::get_post_id_if_possible_from_url();
+		$post_id = PostUtil::get_post_id_from_url();
 
 		if($is_current_screen_dashboard && !$post_id){
 			// get first post id from current post type
@@ -182,23 +184,10 @@ class Editor {
 
 		$staging_version = isset( $_GET['staging_version'] ) ? intval( HelperFunctions::sanitize_text( $_GET['staging_version'] ) ) : false;
 		if ( ! $staging_version ) {
-			$staging_version = Staging::get_most_recent_stage_version( $post_id, false );
+			$staging_version = PageFacade::get_most_recent_stage_version($post_id, false);
 		}
 
-		$post_url_arr = HelperFunctions::get_post_url_arr_from_post_id(
-			$post_id,
-			array(
-				'ajax_url'             => true,
-				'rest_url'             => true,
-				'nonce'                => true,
-				'site_url'             => true,
-				'admin_url'            => true,
-				'post_id'              => true,
-				'core_plugin_url'      => true,
-				'preview_url'          => true,
-				'editor_preview_token' => true,
-			)
-		);
+		$page_url = PageUrl::create($post_id);
 
 		$staging_nonce = false;
 		if ( $staging_version ) {
@@ -206,19 +195,19 @@ class Editor {
 		}
 
 		$wp_kirki = array(
-			'ajaxUrl'                 => $post_url_arr['ajax_url'],
-			'restUrl'                 => $post_url_arr['rest_url'],
-			'nonce'                   => $post_url_arr['nonce'],
-			'siteUrl'                 => $post_url_arr['site_url'],
-			'adminUrl'                => $post_url_arr['admin_url'],
-			'postId'                  => $post_url_arr['post_id'],
-			'corePluginUrl'           => $post_url_arr['core_plugin_url'],
-			'postPreviewUrl'          => $post_url_arr['preview_url'],
-			'editor_preview_token'    => $post_url_arr['editor_preview_token'],
+			'ajaxUrl'                 => $page_url->get_ajax_url(),
+			'restUrl'                 => $page_url->get_rest_url(),
+			'nonce'                   => $page_url->get_nonce(),
+			'siteUrl'                 => $page_url->get_site_url(),
+			'adminUrl'                => $page_url->get_admin_url(),
+			'postId'                  => $post_id,
+			'corePluginUrl'           => $page_url->get_core_plugin_url(),
+			'postPreviewUrl'          => $page_url->get_preview_url(),
+			'editor_preview_token'    => $page_url->get_editor_preview_token(),
 			'uploadBaseUrl'           => wp_upload_dir()['baseurl'],
 			'postTitle'               => get_the_title( $post_id ),
 			'postType'                => $post_type,
-			'kirkiWPDashboard'        => $post_url_arr['site_url'] . '/wp-admin',
+			'kirkiWPDashboard'        => $page_url->get_site_url() . '/wp-admin',
 			'postWpEditUrl'           => get_edit_post_link( $post_id ),
 			'version'                 => KIRKI_VERSION,
 			'default_menu_id'         => $this->get_defalut_menu_id(), // TODO: need to check this menu related code

@@ -9,6 +9,8 @@ use Kirki\App\Constants\CollaborationParent;
 use Kirki\App\DTO\Collaboration\CreateCollaborationDTO;
 use Kirki\App\Supports\Facades\GlobalData;
 
+use function Kirki\Framework\app;
+
 class GlobalDataService 
 {
     /**
@@ -35,7 +37,7 @@ class GlobalDataService
 				],
 			]);
 
-			(new CollaborationService())->save_action($create_collaboration_dto);
+			app(CollaborationService::class)->save_action($create_collaboration_dto);
 		}
 
 		GlobalData::update_style_blocks($global_styles);
