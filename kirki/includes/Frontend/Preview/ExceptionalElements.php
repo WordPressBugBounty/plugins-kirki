@@ -1081,6 +1081,8 @@ class ExceptionalElements {
 
 		if ( $dynamic_content ) {
 			$image_data = array();
+			// Set when the image URL comes from a user or comment field, which visitors/users write.
+			$src_is_plain_text = false;
 
 			if ( $dynamic_content['type'] === 'reference' && isset( $options['post'], $options['post']->ID ) ) {
 				$content_info = array(
@@ -1111,6 +1113,7 @@ class ExceptionalElements {
 				$image_data = array(
 					'src' => $src,
 				);
+				$src_is_plain_text = true;
 			} elseif ( isset( $options['itemType'] ) ) {
 				if ( $options['itemType'] === 'post' ) {
 					if ( isset( $options['post']->{$dynamic_content['value']} ) && $options['post']->{$dynamic_content['value']} ) {
@@ -1120,17 +1123,20 @@ class ExceptionalElements {
 					}
 				} elseif ( $options['itemType'] === 'comment' ) {
 					if ( isset( $options['comment']->{$dynamic_content['value']} ) && $options['comment']->{$dynamic_content['value']} ) {
-						$image_data = $options['comment']->{$dynamic_content['value']};
+						$image_data        = $options['comment']->{$dynamic_content['value']};
+						$src_is_plain_text = true;
 					}
 				} elseif ( $options['itemType'] === 'user' ) {
 					if ( isset( $options['user'], $options['user'][ $dynamic_content['value'] ] ) ) {
-						$image_data = array(
+						$image_data        = array(
 							'src' => $options['user'][ $dynamic_content['value'] ],
 						);
+						$src_is_plain_text = true;
 					}
 				}
 			} else {
-					$post       = isset( $options['post'] ) ? $options['post'] : get_post( PostUtil::get_post_id_from_url() );
+					// Without a post, get_post_dynamic_content() resolves the ID from the request and checks it can be read.
+					$post       = isset( $options['post'] ) ? $options['post'] : null;
 					$image_data = HelperFunctions::get_post_dynamic_content( $dynamic_content['value'], $post, isset( $dynamic_content['meta'] ) ? $dynamic_content['meta'] : null );
 				if ( is_string( $image_data ) ) {
 					$image_data = array(
@@ -1141,6 +1147,10 @@ class ExceptionalElements {
 
 			if ( isset( $image_data['src'] ) ) {
 				$src = $image_data['src'];
+				// No shortcode syntax from user/comment fields may reach the src (esc_url() keeps brackets).
+				if ( $src_is_plain_text ) {
+					$src = Utils::strip_dynamic_shortcode_syntax( $src );
+				}
 			}
 
 			if ( isset( $image_data['wp_attachment_id'] ) ) {

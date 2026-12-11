@@ -3,7 +3,7 @@ Contributors: themeum
 Tags: page builder, website builder, drag and drop, form builder, freeform canvas
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 6.4.5
+Stable tag: 6.4.6
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -190,6 +190,16 @@ Nothing. All existing Customizer controls are fully preserved. Your current setu
 ---
 
 == Changelog ==
+
+= 6.4.6 =
+* Fix: Fixed missing staging, comment and content manager reference tables on sites where the wp_posts table uses the MyISAM engine.
+* Fix: Fixed a fatal error when saving menus or publishing with other page builders on sites with missing staging tables.
+* Fix: Missing staging tables are now created automatically on the next page load, without reactivating the plugin.
+* Fix: Fixed shortcode injection through comment, user and author values used as link or image URLs.
+* Fix: Fixed unpublished posts (drafts, private, scheduled) being readable through dynamic content requests that pass a post ID in the URL.
+* Fix: Read-only preview access can no longer read protected post meta.
+* Fix: Form notification recipients, mail templates and webhook URLs are no longer printed in the page source.
+
 
 = 6.4.5 =
 * Update: Removed deprecated code and unnecessary dependencies.

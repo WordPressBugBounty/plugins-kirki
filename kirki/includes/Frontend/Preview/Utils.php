@@ -369,6 +369,42 @@ class Utils {
 	}
 
 	/**
+	 * Remove every way a plain-text dynamic value could carry shortcode syntax.
+	 *
+	 * Same steps as esc_dynamic_text_value(): decode HTML entities until a pass
+	 * changes nothing (so `&amp;#91;` cannot survive as `&#91;` and turn into a
+	 * bracket later), then delete every `[` and `]`. Used for values that end up
+	 * in a URL attribute, where esc_url() alone keeps brackets (e.g. `/?x=//[tag]`)
+	 * and do_shortcode() still runs on the finished page, inside attributes too.
+	 *
+	 * @param mixed $value The resolved value (comment, user or author field).
+	 * @return string The value without entities or square brackets ('' for non-scalars).
+	 */
+	public static function strip_dynamic_shortcode_syntax( $value ) {
+		if ( ! is_scalar( $value ) ) {
+			return '';
+		}
+
+		$value = (string) $value;
+		do {
+			$before = $value;
+			$value  = html_entity_decode( $value, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		} while ( $value !== $before );
+
+		return str_replace( array( '[', ']' ), '', $value );
+	}
+
+	/**
+	 * Escape a plain-text dynamic value (comment, user or author field) for use as a URL.
+	 *
+	 * @param mixed $value The resolved value.
+	 * @return string A URL safe for an attribute, with no shortcode syntax.
+	 */
+	public static function esc_dynamic_url_value( $value ) {
+		return esc_url( self::strip_dynamic_shortcode_syntax( $value ) );
+	}
+
+	/**
 	 * Sanitize a plain-text value at input time (storage), before it is saved.
 	 *
 	 * Counterpart to esc_dynamic_text_value(), which escapes at render time.

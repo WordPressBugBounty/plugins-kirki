@@ -68,6 +68,15 @@ class DynamicContent {
 		$meta_name       = isset( $dynamic_content['meta'] ) ? $dynamic_content['meta'] : '';
 		$post_id         = (int) HelperFunctions::sanitize_text( isset( $content_info['post_id'] ) ? $content_info['post_id'] : null );
 
+		// Read-only viewers (e.g. the shared Editor-Preview-Token) choose the meta key themselves,
+		// so they must not read protected ("_"-prefixed) meta, which plugins use for internal data.
+		if ( $meta_name && ! user()->has_edit_access() ) {
+			$meta_type = 'term' === $content_type ? 'term' : 'post';
+			if ( is_protected_meta( $meta_name, $meta_type ) ) {
+				return '';
+			}
+		}
+
 		// Post excerpt length for kirki editor
 		if ( ! empty( $content_value ) && $content_value === 'post_excerpt' && isset( $dynamic_content['postExcerptLength'] ) ) {
 			$GLOBALS['kirki_post_excerpt_length'] = (int) $dynamic_content['postExcerptLength'];

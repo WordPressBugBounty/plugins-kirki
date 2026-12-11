@@ -19,6 +19,31 @@ use Kirki\HelperFunctions;
  */
 class PluginActiveEvents {
 
+	/**
+	 * Saved once both page version tables exist, so later requests don't check the database.
+	 */
+	const PAGE_STAGE_TABLES_READY_OPTION = 'kirki_page_stage_tables_ready';
+
+	/**
+	 * Set for an hour after creating the page version tables failed.
+	 */
+	const PAGE_STAGE_TABLES_RETRY_TRANSIENT = 'kirki_page_stage_tables_retry';
+
+	/**
+	 * Saved once the comment and content manager reference tables exist.
+	 */
+	const COMMENT_REFERENCE_TABLES_READY_OPTION = 'kirki_comment_reference_tables_ready';
+
+	/**
+	 * Set for an hour after creating the comment and content manager reference tables failed.
+	 */
+	const COMMENT_REFERENCE_TABLES_RETRY_TRANSIENT = 'kirki_comment_reference_tables_retry';
+
+	/**
+	 * Tables (without prefix) that had to be created without their foreign keys.
+	 * For those, Kirki deletes the rows of a deleted post itself.
+	 */
+	const TABLES_WITHOUT_FOREIGN_KEYS_OPTION = 'kirki_tables_without_foreign_keys';
 
 	/**
 	 * Initilize the class
@@ -174,7 +199,7 @@ class PluginActiveEvents {
 	/**
 	 * Kirki reference table
 	 *
-	 * @return void
+	 * @return bool True when the table exists after the call.
 	 */
 	private static function create_cm_reference_table() {
 		/**
@@ -184,23 +209,21 @@ class PluginActiveEvents {
 		  * table key -> ref_post_id (foreign key) -> wp_posts -> ID (cascade)
 		  */
 		global $wpdb;
-		$charset_collate = $wpdb->get_charset_collate();
 
-		$table_name = $wpdb->prefix . KIRKI_CM_REFERENCE_TABLE;
-		$sql        = "CREATE TABLE IF NOT EXISTS $table_name (
-							id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
-							post_id BIGINT(20) UNSIGNED NOT NULL,
-							field_meta_key VARCHAR(255) NOT NULL,
-							ref_post_id BIGINT(20) UNSIGNED NOT NULL,
-							PRIMARY KEY (id),
-							INDEX (post_id),
-							INDEX (ref_post_id),
-							FOREIGN KEY (post_id) REFERENCES {$wpdb->prefix}posts(ID) ON DELETE CASCADE,
-							FOREIGN KEY (ref_post_id) REFERENCES {$wpdb->prefix}posts(ID) ON DELETE CASCADE
-			) ENGINE=InnoDB $charset_collate;";
-
-		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-		dbDelta( $sql );
+		return self::create_table_with_foreign_keys(
+			KIRKI_CM_REFERENCE_TABLE,
+			"id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+			post_id BIGINT(20) UNSIGNED NOT NULL,
+			field_meta_key VARCHAR(255) NOT NULL,
+			ref_post_id BIGINT(20) UNSIGNED NOT NULL,
+			PRIMARY KEY (id),
+			INDEX (post_id),
+			INDEX (ref_post_id)",
+			array(
+				"FOREIGN KEY (post_id) REFERENCES {$wpdb->prefix}posts(ID) ON DELETE CASCADE",
+				"FOREIGN KEY (ref_post_id) REFERENCES {$wpdb->prefix}posts(ID) ON DELETE CASCADE",
+			)
+		);
 	}
 
 	/**
@@ -213,11 +236,10 @@ class PluginActiveEvents {
 	 */
 	public static function create_page_stage_tables() {
 		global $wpdb;
-		$charset_collate = $wpdb->get_charset_collate();
 
-		$stages_table = $wpdb->prefix . KIRKI_PAGE_STAGES_TABLE;
-		$sql          = "CREATE TABLE IF NOT EXISTS $stages_table (
-			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+		$stages_created = self::create_table_with_foreign_keys(
+			KIRKI_PAGE_STAGES_TABLE,
+			"id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			post_id BIGINT(20) UNSIGNED NOT NULL,
 			type VARCHAR(50) NOT NULL DEFAULT 'page',
 			version BIGINT(20) UNSIGNED NOT NULL,
@@ -230,31 +252,74 @@ class PluginActiveEvents {
 			PRIMARY KEY (id),
 			UNIQUE KEY post_version (post_id, version),
 			KEY post_id (post_id),
-			KEY post_published (post_id, is_published),
-			FOREIGN KEY (post_id) REFERENCES {$wpdb->prefix}posts(ID) ON DELETE CASCADE
-		) ENGINE=InnoDB $charset_collate;";
+			KEY post_published (post_id, is_published)",
+			array( "FOREIGN KEY (post_id) REFERENCES {$wpdb->prefix}posts(ID) ON DELETE CASCADE" )
+		);
+
+		if ( ! $stages_created ) {
+			return false;
+		}
 
 		/**
 		 * One row per data key of a version. `stage_id` is the version row, which has the post
 		 * id and version number. The unique key starts with `stage_id`, so it also works as the
 		 * index for "get all data of this version".
 		 */
-		$stage_data_table = $wpdb->prefix . KIRKI_PAGE_STAGE_DATA_TABLE;
-		$sql2             = "CREATE TABLE IF NOT EXISTS $stage_data_table (
-			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+		$stages_table       = $wpdb->prefix . KIRKI_PAGE_STAGES_TABLE;
+		$stage_data_created = self::create_table_with_foreign_keys(
+			KIRKI_PAGE_STAGE_DATA_TABLE,
+			"id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			stage_id BIGINT(20) UNSIGNED NOT NULL,
 			meta_key VARCHAR(191) NOT NULL,
 			meta_value LONGTEXT NULL,
 			PRIMARY KEY (id),
-			UNIQUE KEY stage_meta_key (stage_id, meta_key),
-			FOREIGN KEY (stage_id) REFERENCES $stages_table(id) ON DELETE CASCADE
-		) ENGINE=InnoDB $charset_collate;";
+			UNIQUE KEY stage_meta_key (stage_id, meta_key)",
+			array( "FOREIGN KEY (stage_id) REFERENCES $stages_table(id) ON DELETE CASCADE" )
+		);
 
-		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-		dbDelta( $sql );
-		dbDelta( $sql2 );
+		if ( ! $stage_data_created ) {
+			return false;
+		}
 
-		return self::page_stage_tables_exist();
+		update_option( self::PAGE_STAGE_TABLES_READY_OPTION, 1, true );
+
+		return true;
+	}
+
+	/**
+	 * Create the page version tables if a site does not have them yet
+	 *
+	 * Activation saves the plugin version before it creates the tables. So when creating them
+	 * failed there, the version check in PluginLoadedEvents::do_migration_related_task() never
+	 * ran again, and the tables stayed missing. This checks once, then remembers the result.
+	 *
+	 * @return bool True only when this call created the tables.
+	 */
+	public static function maybe_create_page_stage_tables() {
+		if ( get_option( self::PAGE_STAGE_TABLES_READY_OPTION ) ) {
+			return false;
+		}
+
+		// Creating them failed a short time ago (e.g. no CREATE permission): don't try on every request.
+		if ( get_transient( self::PAGE_STAGE_TABLES_RETRY_TRANSIENT ) ) {
+			return false;
+		}
+
+		// The usual case: the tables are there already.
+		if ( self::page_stage_tables_exist() ) {
+			update_option( self::PAGE_STAGE_TABLES_READY_OPTION, 1, true );
+
+			return false;
+		}
+
+		if ( self::create_page_stage_tables() ) {
+			return true;
+		}
+
+		error_log( 'Kirki: failed to create the page staging tables, will try again in an hour.' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		set_transient( self::PAGE_STAGE_TABLES_RETRY_TRANSIENT, 1, HOUR_IN_SECONDS );
+
+		return false;
 	}
 
 	/**
@@ -267,28 +332,22 @@ class PluginActiveEvents {
 	public static function page_stage_tables_exist() {
 		global $wpdb;
 
-		foreach ( array( KIRKI_PAGE_STAGES_TABLE, KIRKI_PAGE_STAGE_DATA_TABLE ) as $table_suffix ) {
-			$table_name = $wpdb->prefix . $table_suffix;
-
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is built from a constant.
-			$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table_name ) ) );
-
-			if ( $found !== $table_name ) {
-				return false;
-			}
-		}
-
-		return true;
+		return self::table_exists( $wpdb->prefix . KIRKI_PAGE_STAGES_TABLE )
+			&& self::table_exists( $wpdb->prefix . KIRKI_PAGE_STAGE_DATA_TABLE );
 	}
 
+	/**
+	 * Create the comment tables
+	 *
+	 * @return bool True when both tables exist after the call.
+	 */
 	private static function create_comments_table() {
 		global $wpdb;
-		$charset_collate = $wpdb->get_charset_collate();
-		$table_suffix    = KIRKI_COMMENTS_TABLE;
-		$table_name      = $wpdb->prefix . $table_suffix;
+		$table_name = $wpdb->prefix . KIRKI_COMMENTS_TABLE;
 
-		$sql = "CREATE TABLE IF NOT EXISTS $table_name (
-			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+		$comments_created = self::create_table_with_foreign_keys(
+			KIRKI_COMMENTS_TABLE,
+			"id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			user_id BIGINT(20) UNSIGNED NOT NULL,
 			post_id BIGINT(20) UNSIGNED NOT NULL,
 			parent_id BIGINT(20) UNSIGNED NOT NULL DEFAULT 0,
@@ -298,23 +357,124 @@ class PluginActiveEvents {
 			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 			PRIMARY KEY (id),
-			KEY post_id (post_id),
-			FOREIGN KEY (post_id) REFERENCES {$wpdb->prefix}posts(ID) ON DELETE CASCADE
-		) ENGINE=InnoDB $charset_collate;";
+			KEY post_id (post_id)",
+			array( "FOREIGN KEY (post_id) REFERENCES {$wpdb->prefix}posts(ID) ON DELETE CASCADE" )
+		);
 
-		$seen_table_name = $wpdb->prefix . $table_suffix . '_seen';
-		$sql2            = "CREATE TABLE IF NOT EXISTS $seen_table_name (
-			id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
+		if ( ! $comments_created ) {
+			return false;
+		}
+
+		return self::create_table_with_foreign_keys(
+			KIRKI_COMMENTS_TABLE . '_seen',
+			"id BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
 			comment_id BIGINT(20) UNSIGNED NOT NULL,
 			user_id BIGINT(20) UNSIGNED NOT NULL,
 			PRIMARY KEY (id),
-			UNIQUE KEY user_comment_unique (user_id, comment_id),
-			FOREIGN KEY (comment_id) REFERENCES $table_name(id) ON DELETE CASCADE
-		) ENGINE=InnoDB $charset_collate;";
-
-		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-		dbDelta( $sql );
-		dbDelta( $sql2 );
+			UNIQUE KEY user_comment_unique (user_id, comment_id)",
+			array( "FOREIGN KEY (comment_id) REFERENCES $table_name(id) ON DELETE CASCADE" )
+		);
 	}
 
+	/**
+	 * Create the comment and content manager reference tables if a site does not have them yet
+	 *
+	 * Before, they were only created on activation and when updating from below 2.3.0. When that
+	 * failed (e.g. wp_posts uses MyISAM), they stayed missing. This checks once, then remembers it.
+	 *
+	 * @return void
+	 */
+	public static function maybe_create_comment_and_reference_tables() {
+		if ( get_option( self::COMMENT_REFERENCE_TABLES_READY_OPTION ) ) {
+			return;
+		}
+
+		// Creating them failed a short time ago (e.g. no CREATE permission): don't try on every request.
+		if ( get_transient( self::COMMENT_REFERENCE_TABLES_RETRY_TRANSIENT ) ) {
+			return;
+		}
+
+		global $wpdb;
+
+		// The usual case: the tables are there already.
+		$tables_exist = self::table_exists( $wpdb->prefix . KIRKI_COMMENTS_TABLE )
+			&& self::table_exists( $wpdb->prefix . KIRKI_COMMENTS_TABLE . '_seen' )
+			&& self::table_exists( $wpdb->prefix . KIRKI_CM_REFERENCE_TABLE );
+
+		if ( ! $tables_exist ) {
+			$comments_created  = self::create_comments_table();
+			$reference_created = self::create_cm_reference_table();
+
+			if ( ! $comments_created || ! $reference_created ) {
+				error_log( 'Kirki: failed to create the comment or content manager reference tables, will try again in an hour.' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+				set_transient( self::COMMENT_REFERENCE_TABLES_RETRY_TRANSIENT, 1, HOUR_IN_SECONDS );
+
+				return;
+			}
+		}
+
+		update_option( self::COMMENT_REFERENCE_TABLES_READY_OPTION, 1, true );
+	}
+
+	/**
+	 * Create a table, with its foreign keys when the database allows them
+	 *
+	 * When a foreign key fails, MySQL does not create the table at all. For example when wp_posts
+	 * uses MyISAM (older sites, some shared hosts): an InnoDB table cannot reference it ("Foreign
+	 * key constraint is incorrectly formed" / "Failed to open the referenced table"). Then the
+	 * table is created without the foreign keys, and Kirki deletes the rows of deleted posts
+	 * itself (PluginLoadedEvents::delete_rows_without_foreign_keys(), PageStageRepository).
+	 *
+	 * @param string   $table_suffix table name without the prefix.
+	 * @param string   $columns      columns and keys.
+	 * @param string[] $foreign_keys FOREIGN KEY clauses.
+	 * @return bool True when the table exists after the call.
+	 */
+	private static function create_table_with_foreign_keys( $table_suffix, $columns, $foreign_keys ) {
+		global $wpdb;
+		$charset_collate = $wpdb->get_charset_collate();
+		$table_name      = $wpdb->prefix . $table_suffix;
+
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+		// First with the foreign keys, as before. Errors stay quiet here: if this fails, we try again below.
+		$suppress_errors = $wpdb->suppress_errors( true );
+		dbDelta( "CREATE TABLE IF NOT EXISTS $table_name ( $columns, " . implode( ', ', $foreign_keys ) . " ) ENGINE=InnoDB $charset_collate;" );
+		$wpdb->suppress_errors( $suppress_errors );
+
+		if ( self::table_exists( $table_name ) ) {
+			return true;
+		}
+
+		dbDelta( "CREATE TABLE IF NOT EXISTS $table_name ( $columns ) ENGINE=InnoDB $charset_collate;" );
+
+		if ( ! self::table_exists( $table_name ) ) {
+			return false;
+		}
+
+		$tables = get_option( self::TABLES_WITHOUT_FOREIGN_KEYS_OPTION, array() );
+		$tables = is_array( $tables ) ? $tables : array();
+
+		if ( ! in_array( $table_suffix, $tables, true ) ) {
+			$tables[] = $table_suffix;
+			update_option( self::TABLES_WITHOUT_FOREIGN_KEYS_OPTION, $tables, true );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Does a table exist?
+	 *
+	 * @param string $table_name full table name, with prefix.
+	 * @return bool
+	 */
+	private static function table_exists( $table_name ) {
+		global $wpdb;
+
+		$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table_name ) ) );
+
+		// Not case sensitive: with lower_case_table_names=1 (Windows), MySQL returns the name in lower case.
+		return is_string( $found ) && 0 === strcasecmp( $found, $table_name );
+	}
 }

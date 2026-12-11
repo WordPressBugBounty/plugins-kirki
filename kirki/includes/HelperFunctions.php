@@ -360,6 +360,15 @@ class HelperFunctions
 
 		if (empty($post_id)) {
 			$post_id = PostUtil::get_post_id_from_url();
+
+			// The fallback ID can come from the request (?p=, post_id), e.g. on the public
+			// collection REST route or the read-only preview APIs, where nothing else checks it.
+			// Only use it when the current user may read that post (drafts, private, pending,
+			// scheduled and password-protected posts are refused). The post WordPress is
+			// already showing as the current page is exempt: core has authorised it.
+			if ($post_id && (int) $post_id !== (int) get_queried_object_id() && !self::can_user_read_post($post_id)) {
+				return '';
+			}
 		}
 
 		$content = null;
@@ -878,9 +887,11 @@ class HelperFunctions
 
 		$held = array();
 
-		// `&lt;` `&gt;` and their numeric/hex forms, in any zero-padded spelling.
+		// `&lt;` `&gt;` and their numeric/hex forms, in any zero-padded spelling. Square-bracket
+		// entities (`&#91;` `&#93;` `&lbrack;` `&rsqb;` ...) are held back too: decoding them would
+		// rebuild shortcode syntax just before the page runs through do_shortcode().
 		$content = preg_replace_callback(
-			'/&(?:lt|gt|#0*(?:60|62)|#[xX]0*3[ceCE]);/i',
+			'/&(?:lt|gt|lbrack|rbrack|lsqb|rsqb|#0*(?:60|62|91|93)|#[xX]0*(?:3[ceCE]|5[bdBD]));/i',
 			function ( $matches ) use ( &$held ) {
 				$key          = "\x02kirki-entity-" . count( $held ) . "\x03";
 				$held[ $key ] = $matches[0];

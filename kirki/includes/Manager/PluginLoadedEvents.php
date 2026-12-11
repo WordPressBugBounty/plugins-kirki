@@ -40,6 +40,7 @@ class PluginLoadedEvents {
 		add_filter( 'cron_schedules', array( $this, 'register_stage_migration_schedule' ) );
 		add_action( PageStageMigrationService::CRON_HOOK, array( $this, 'run_stage_migration_batch' ) );
 		add_action( 'deleted_post', array( $this, 'delete_page_stages' ) );
+		add_action( 'delete_post', array( $this, 'delete_rows_without_foreign_keys' ) );
 	}
 
 	/**
@@ -69,6 +70,44 @@ class PluginLoadedEvents {
 	}
 
 	/**
+	 * Delete the comment and content manager reference rows of a post that is being deleted
+	 *
+	 * The foreign keys do this. On databases where these tables had to be created without them
+	 * (e.g. wp_posts uses MyISAM), Kirki does it here. Runs before the post is deleted, so its
+	 * comments are still there to find their "seen" rows. Does nothing on other sites.
+	 *
+	 * @param int $post_id post id.
+	 * @return void
+	 */
+	public function delete_rows_without_foreign_keys( $post_id ) {
+		$tables = get_option( PluginActiveEvents::TABLES_WITHOUT_FOREIGN_KEYS_OPTION, array() );
+
+		if ( empty( $tables ) || ! is_array( $tables ) ) {
+			return;
+		}
+
+		global $wpdb;
+		$post_id         = (int) $post_id;
+		$comments_table  = $wpdb->prefix . KIRKI_COMMENTS_TABLE;
+		$seen_table      = $wpdb->prefix . KIRKI_COMMENTS_TABLE . '_seen';
+		$reference_table = $wpdb->prefix . KIRKI_CM_REFERENCE_TABLE;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names are built from constants.
+		if ( in_array( KIRKI_COMMENTS_TABLE . '_seen', $tables, true ) ) {
+			$wpdb->query( $wpdb->prepare( "DELETE seen FROM $seen_table AS seen INNER JOIN $comments_table AS comments ON comments.id = seen.comment_id WHERE comments.post_id = %d", $post_id ) );
+		}
+
+		if ( in_array( KIRKI_COMMENTS_TABLE, $tables, true ) ) {
+			$wpdb->query( $wpdb->prepare( "DELETE FROM $comments_table WHERE post_id = %d", $post_id ) );
+		}
+
+		if ( in_array( KIRKI_CM_REFERENCE_TABLE, $tables, true ) ) {
+			$wpdb->query( $wpdb->prepare( "DELETE FROM $reference_table WHERE post_id = %d OR ref_post_id = %d", $post_id, $post_id ) );
+		}
+		// phpcs:enable
+	}
+
+	/**
 	 * Delete the versions of a deleted page
 	 *
 	 * The foreign key does this too. This is a backup for databases without the foreign key.
@@ -77,7 +116,21 @@ class PluginLoadedEvents {
 	 * @return void
 	 */
 	public function delete_page_stages( $post_id ) {
-		PageFacade::stages()->delete_for_post( (int) $post_id );
+		/**
+		 * Runs for every deleted post, also menu items and revisions (saving menus, publishing in
+		 * other builders). Without the tables there is nothing to delete, and the query would be
+		 * a fatal error, so only run when the tables exist.
+		 */
+		if ( ! get_option( PluginActiveEvents::PAGE_STAGE_TABLES_READY_OPTION ) ) {
+			return;
+		}
+
+		try {
+			PageFacade::stages()->delete_for_post( (int) $post_id );
+		} catch ( \Throwable $throwable ) {
+			// Never break deleting a post because of the version tables.
+			error_log( 'Kirki: could not delete the page versions of post ' . (int) $post_id . ': ' . $throwable->getMessage() ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		}
 	}
 
 	/**
@@ -165,6 +218,10 @@ class PluginLoadedEvents {
 	 */
 	public function do_migration_related_task() {
 		$version_in_db = HelperFunctions::get_kirki_version_from_db();
+
+		// Comment and content manager reference tables can be missing, e.g. when wp_posts uses MyISAM.
+		PluginActiveEvents::maybe_create_comment_and_reference_tables();
+
 		$needs_rewrite_flush = empty( $version_in_db ) || version_compare( $version_in_db, KIRKI_VERSION, '<' );
 
 		$db_altered_in3 = '2.1.0';
@@ -195,6 +252,9 @@ class PluginLoadedEvents {
 				return;
 			}
 
+			( new PageStageMigrationService() )->start();
+		} elseif ( PluginActiveEvents::maybe_create_page_stage_tables() ) {
+			// The tables were missing (e.g. creating them failed when the plugin was activated): move the old data now.
 			( new PageStageMigrationService() )->start();
 		} else {
 			( new PageStageMigrationService() )->ensure_scheduled();

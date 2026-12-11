@@ -771,7 +771,7 @@ class Preview extends ExceptionalElements {
 		$empty_vars .= $this->getVariableString( 'Interactions', $this->interactions );
 		$empty_vars .= $this->getVariableString( 'InteractionLibrary', $this->interaction_library );
 		$empty_vars .= $this->getVariableString( 'Collections', $this->collections );
-		$empty_vars .= $this->getVariableString( 'Forms', $this->forms );
+		$empty_vars .= $this->getVariableString( 'Forms', $this->get_public_form_configs() );
 		$empty_vars .= $this->getVariableString( 'Dropdown', $this->dropdown );
 		$empty_vars .= $this->getVariableString( 'Navigations', $this->navigations );
 		$empty_vars .= $this->getVariableString( 'NavigationItem', $this->navigation_item );
@@ -800,6 +800,27 @@ class Preview extends ExceptionalElements {
 		}
 
 		return $s;
+	}
+
+	/**
+	 * Get the form config the front-end form script needs.
+	 *
+	 * $this->forms holds each form's whole config, including server-only settings such as
+	 * the actions (notification recipients, mail templates, webhook URLs), entry limits and
+	 * saveData. The server reads those from the session copy, so only the keys the browser
+	 * uses are printed into the page: onSubmit, and the form's action and method attributes.
+	 *
+	 * @return array Form configs keyed by form ID.
+	 */
+	private function get_public_form_configs() {
+		$public_keys = array_flip( array( 'onSubmit', 'action', 'method' ) );
+		$forms       = array();
+
+		foreach ( $this->forms as $id => $form ) {
+			$forms[ $id ] = is_array( $form ) ? array_intersect_key( $form, $public_keys ) : array();
+		}
+
+		return $forms;
 	}
 
 	private function getVariableString( $name, $value ) {
@@ -2441,7 +2462,7 @@ class Preview extends ExceptionalElements {
 						// are visitor/user supplied, so they are never trusted
 						// as a URL here.
 						if ( is_string( $content ) && in_array( $dynamic_content['type'] ?? '', Utils::get_plain_text_dynamic_content_types(), true ) ) {
-							return esc_url( html_entity_decode( $content, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+							return Utils::esc_dynamic_url_value( $content );
 						}
 						return $content;
 					}
@@ -2468,7 +2489,8 @@ class Preview extends ExceptionalElements {
 					} elseif ( $dynamic_content['type'] === 'menu' && isset( $options['menu'], $options['menu']->{$dynamic_content['value']} ) ) {
 						$href = $options['menu']->{$dynamic_content['value']};
 					} elseif ( $dynamic_content['type'] === 'user' && isset( $options['user'], $options['user'][ $dynamic_content['value'] ] ) ) {
-						$href = esc_url( $options['user'][ $dynamic_content['value'] ] );
+						// User fields (e.g. the profile Website) are written by the user themselves.
+						$href = Utils::esc_dynamic_url_value( $options['user'][ $dynamic_content['value'] ] );
 						// $href = $options['post']->{$dynamic_content['value']};
 					} else {
 						$itemType = $dynamic_content['type'];
@@ -2478,7 +2500,7 @@ class Preview extends ExceptionalElements {
 							// User/author/comment values must never break out of
 							// the href attribute.
 							if ( is_string( $value ) && in_array( $itemType, Utils::get_plain_text_dynamic_content_types(), true ) ) {
-								$value = esc_url( html_entity_decode( $value, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+								$value = Utils::esc_dynamic_url_value( $value );
 							}
 							$href  = $value;
 						}
