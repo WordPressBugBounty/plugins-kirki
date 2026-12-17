@@ -1812,7 +1812,7 @@ class HelperFunctions
 		$post_status = isset($params['post_status']) ? $params['post_status'] : 'publish';
 		$query = isset($params['q']) ? $params['q'] : '';
 		$IDs = isset($params['IDs']) ? $params['IDs'] : [];
-		$related_post_parent = isset($params['related_post_parent']) ? $params['related_post_parent'] : PostUtil::get_post_id_from_url();
+		$related_post_parent = isset($params['related_post_parent']) ? $params['related_post_parent'] : self::get_readable_post_id_from_url();
 
 		// add new 
 		$current_page = isset($params['current_page']) ? $params['current_page'] : 1;
@@ -2794,6 +2794,33 @@ class HelperFunctions
 	 * @param int $post_id post id.
 	 * @return bool
 	 */
+	/**
+	 * The post ID from the request (?p=, post_id, or the current post), but only when the
+	 * current user may read that post.
+	 *
+	 * Used where that ID selects whose data a collection shows (a post's terms, items related
+	 * to it), so an unpublished post's data is not revealed through it. Returns -1 for a post
+	 * the user may not read: it matches no post, unlike 0, which WordPress treats as "top
+	 * level" or as the current post in some functions.
+	 *
+	 * @return int The post ID, 0 when the request names none, or -1 when it may not be read.
+	 */
+	public static function get_readable_post_id_from_url()
+	{
+		$post_id = (int) PostUtil::get_post_id_from_url();
+
+		if (!$post_id) {
+			return 0;
+		}
+
+		// The post WordPress is already showing as the current page has been authorised by core.
+		if ($post_id === (int) get_queried_object_id() || self::can_user_read_post($post_id)) {
+			return $post_id;
+		}
+
+		return -1;
+	}
+
 	public static function can_user_read_post($post_id)
 	{
 		$post = get_post($post_id);
@@ -2889,15 +2916,43 @@ class HelperFunctions
 	 */
 	public static function get_my_license_info($license_key)
 	{
-		$http_host = Sanitizer::apply_rule(filter_input(INPUT_SERVER, 'HTTP_HOST'), Sanitizer::TEXT);
-		$url = KIRKI_CORE_PLUGIN_URL . '/?license_key=' . $license_key . '&host=' . rawurlencode($http_host);
-		$response = Http::get($url);
+		// Pass the parameters as an array: with a URL that already has a query string,
+		// Http::get() sends that query string twice.
+		$response = Http::get(
+			KIRKI_CORE_PLUGIN_URL . '/',
+			array(
+				'license_key' => $license_key,
+				'host'        => self::get_license_host(),
+			)
+		);
 		$info = $response->successful() ? $response->json() : null;
 		if ($info && isset($info['success'])) {
 			return $info['data'];
 		} else {
 			return array('key' => $license_key);
 		}
+	}
+
+	/**
+	 * The host the license is checked for, e.g. `example.com` or `localhost:8080`
+	 *
+	 * Reads $_SERVER directly: filter_input( INPUT_SERVER, ... ) returns null on some servers
+	 * (nginx with PHP-FPM / FastCGI), and the license server then gets an empty host.
+	 * Without a request host (cron, WP-CLI), uses the host and port of home_url().
+	 *
+	 * @return string
+	 */
+	private static function get_license_host()
+	{
+		$host = isset($_SERVER['HTTP_HOST']) ? Sanitizer::apply_rule(wp_unslash($_SERVER['HTTP_HOST']), Sanitizer::TEXT) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by Sanitizer::apply_rule().
+
+		if (!is_string($host) || '' === $host) {
+			$home_host = wp_parse_url(home_url(), PHP_URL_HOST);
+			$home_port = wp_parse_url(home_url(), PHP_URL_PORT);
+			$host      = $home_host ? $home_host . ($home_port ? ':' . $home_port : '') : '';
+		}
+
+		return $host;
 	}
 
 	/**
@@ -3522,8 +3577,11 @@ class HelperFunctions
 	public static function is_remote_url($url)
 	{
 		// Parse the URL to get components
-		$parsed_url = wp_parse_url($url);
-		return isset($parsed_url['scheme']);
+    $parsed_url = wp_parse_url($url);
+    $scheme = $parsed_url['scheme'] ?? null;
+		// Windows drive letters can be parsed as URL schemes.
+    // Only HTTP and HTTPS should be treated as remote URLs.
+    return is_string($scheme) && in_array(strtolower($scheme), array('http', 'https'), true);
 	}
 
 	public static function is_element_accessible($access)

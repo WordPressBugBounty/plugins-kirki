@@ -340,6 +340,11 @@ class Form {
 		global $wpdb;
 
 		if ( ! empty( $form_id ) && ! empty( $row_id ) && ! empty( $column ) ) {
+			// Multi-select values arrive as arrays (unserialized on read); store them serialized again.
+			if ( is_array( $value ) || is_object( $value ) ) {
+				$value = maybe_serialize( $value );
+			}
+
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 			$res = $wpdb->update(
 				$wpdb->prefix . KIRKI_FORM_DATA_TABLE,

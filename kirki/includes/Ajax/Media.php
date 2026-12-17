@@ -86,8 +86,20 @@ class Media {
 	 */
 	public static function upload_media() {
 		 $data = array();
+
+		// Kirki edit access alone is not enough: media_handle_upload() does not check
+		// the upload capability itself, so require it here like wp-admin does.
+		if ( ! current_user_can( 'upload_files' ) ) {
+			wp_send_json(
+				array(
+					'status'  => 'fail',
+					'message' => 'You are not allowed to upload files.',
+				)
+			);
+			die();
+		}
 		//phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$files = isset( $_FILES['files'] ) ? wp_unslash( $_FILES['files'] ) : null;
+		$files = isset( $_FILES['files'] ) ? $_FILES['files'] : null;
 		if ( ! $files ) {
 			wp_send_json(
 				array(
@@ -99,8 +111,20 @@ class Media {
 		}
 		foreach ( $files['name'] as $key => $value ) {
 			if ( isset( $files['name'][ $key ] ) ) {
-				$tmp_name = wp_unslash( $files['tmp_name'][ $key ] );
-				$type     = wp_unslash( $files['type'][ $key ] );
+				$tmp_name = $files['tmp_name'][ $key ];
+				$type     = $files['type'][ $key ];
+
+				// The SVG check and the WebP conversion read and write $tmp_name before
+				// WordPress validates it, so make sure it is the file PHP just received.
+				if ( ! is_string( $tmp_name ) || ! is_uploaded_file( $tmp_name ) ) {
+					wp_send_json(
+						array(
+							'status'  => 'fail',
+							'message' => 'Invalid upload',
+						)
+					);
+					die();
+				}
 				if ( 'image/svg+xml' === $type && ! ( new self() )->validate_svg( $tmp_name ) ) {
 					wp_send_json(
 						array(
@@ -111,11 +135,11 @@ class Media {
 					die();
 				}
 				$file = array(
-					'name'     => wp_unslash( $files['name'][ $key ] ),
+					'name'     => $files['name'][ $key ],
 					'type'     => $type,
 					'tmp_name' => $tmp_name,
-					'error'    => wp_unslash( $files['error'][ $key ] ),
-					'size'     => wp_unslash( $files['size'][ $key ] ),
+					'error'    => $files['error'][ $key ],
+					'size'     => $files['size'][ $key ],
 				);
 
 				$attachment_id = self::upload_single_media( $file );
@@ -308,7 +332,7 @@ class Media {
 			WP_Filesystem();
 		}
 
-		$file            = isset( $_FILES['file'] ) ? wp_unslash( $_FILES['file'] ) : null;
+		$file            = isset( $_FILES['file'] ) ? $_FILES['file'] : null;
 		$uploads         = wp_upload_dir();
 		$multiple_files  = self::normalize_multiple_files( isset( $_FILES['files'] ) ? $_FILES['files'] : null );
 

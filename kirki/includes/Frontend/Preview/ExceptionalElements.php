@@ -523,10 +523,33 @@ class ExceptionalElements {
 
 	}
 
+	/**
+	 * Get the stable identifier used to group a form's submissions.
+	 *
+	 * Component children receive a new id on every render, so forms inside a
+	 * component are identified by the component and their original element id.
+	 *
+	 * @param array $element Single element data.
+	 * @param array $options Element options.
+	 * @return string
+	 */
+	protected function get_form_record_id( $element, $options = array() ) {
+		$id = isset( $element['id'] ) ? $element['id'] : '';
+
+		if ( ! empty( $options['inside_symbol'] ) && ! empty( $options['symbol_id'] ) ) {
+			$id = isset( $element['original_id'] ) ? $element['original_id'] : $id;
+			return 'kirki-symbol-' . $options['symbol_id'] . '-' . $id;
+		}
+
+		return $id;
+	}
+
 	private function form_element( $this_data, $attributes, $options ) {
 		$properties = $this_data['properties'];
-		$post_id    = PostUtil::get_post_id_from_url();
-		$form_id    = $this_data['id'];
+		$post_id    = ! empty( $options['inside_symbol'] ) && ! empty( $options['symbol_id'] )
+			? (int) $options['symbol_id']
+			: PostUtil::get_post_id_from_url();
+		$form_id    = $this->get_form_record_id( $this_data, $options );
 		$post_data  = $form_id . '|' . $post_id;
 		$form_data  = $post_data . '|' . wp_hash( $post_data );
 		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode

@@ -198,9 +198,12 @@ class ExportImport
 
 			$data['asset_urls'] = $asset_urls;
 
-			// Step 1: Name of the zip file to be created
-			$zipFileName = $upload_dir['basedir'] . "/$filename.zip";
-			$kirki_json_file = $upload_dir['basedir'] . '/kirki-data.json';
+			// Step 1: Name of the zip file to be created.
+			// Both files sit in the public uploads folder until the export is downloaded,
+			// so their names must not be guessable (the zip entry stays "kirki-data.json").
+			$filename        = sanitize_file_name(($filename ? $filename : 'kirki-export') . '-' . wp_generate_password(16, false));
+			$zipFileName     = $upload_dir['basedir'] . "/$filename.zip";
+			$kirki_json_file = $upload_dir['basedir'] . '/kirki-data-' . wp_generate_password(16, false) . '.json';
 
 			// Step 2: Convert the array to JSON
 			$json_data = json_encode($data, JSON_PRETTY_PRINT);

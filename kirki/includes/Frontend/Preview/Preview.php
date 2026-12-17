@@ -1489,9 +1489,10 @@ class Preview extends ExceptionalElements {
 				}
 			}
 			if ( $element['name'] === 'form' ) {
+				$form_record_id     = $this->get_form_record_id( $element, $options );
 				$this->forms[ $id ] = array_merge( $properties['form'], $properties['attributes'] );
 				$this->check_popup_inside_form( $properties['form'] );
-				Session::put( $id, array_merge( array( 'id' => $id ), $this->forms[ $id ] ) );
+				Session::put( $form_record_id, array_merge( array( 'id' => $form_record_id ), $this->forms[ $id ] ) );
 			}
 
 			if ( $element['name'] === 'button' ) {
@@ -1751,7 +1752,9 @@ class Preview extends ExceptionalElements {
 									}
 								}
 								// set initial value for custom interaction
-								$this->setInitialAnimation( $ele_id, $animations, $single_res_value );
+								if ( ! isset( $single_res_value['active'] ) || $single_res_value['active'] !== false ) {
+									$this->setInitialAnimation( $ele_id, $animations, $single_res_value );
+								}
 
 								foreach ( $animations as $ani_key => $animation ) {
 
@@ -1782,7 +1785,7 @@ class Preview extends ExceptionalElements {
 										$applyToClass = isset( $single_res_value['data'][ $ele_id . '____info' ]['applyToClass'] ) ? $single_res_value['data'][ $ele_id . '____info' ]['applyToClass'] : false;
 										$styleBlockId = $single_res_value['data'][ $ele_id . '____info' ]['styleBlockId'];
 
-										if ( $applyToClass ) {
+										if ( $applyToClass && ( ! isset( $single_res_value['active'] ) || $single_res_value['active'] !== false ) ) {
 											$this->setInteractionCssValueToTracker( $classApplyTo, $element, $ele_id, $animations, $styleBlockId, $single_res_value );
 										}
 

@@ -70,7 +70,8 @@ class Utils {
 			if ( isset( $options['itemType'] ) && $options['itemType'] === 'post' ) {
 				$post_parent = $options['post']->ID;
 			} else {
-				$post_parent = PostUtil::get_post_id_from_url();
+				// From the request: only a post the visitor may read can share its terms.
+				$post_parent = HelperFunctions::get_readable_post_id_from_url();
 			}
 			$args['post_parent'] = $post_parent;
 			$args['inherit']     = true;
@@ -257,7 +258,7 @@ class Utils {
 		}
 		if ( isset( $dynamic_content['related'] ) && $dynamic_content['related'] === true ) {
 			$args['related']             = true;
-			$args['related_post_parent'] = $options['post']->ID ?? PostUtil::get_post_id_from_url();
+			$args['related_post_parent'] = $options['post']->ID ?? HelperFunctions::get_readable_post_id_from_url();
 		}
 
 		if ( ! empty( $dynamic_content['type'] ) && false !== strpos( $dynamic_content['type'], KIRKI_CONTENT_MANAGER_PREFIX ) ) {

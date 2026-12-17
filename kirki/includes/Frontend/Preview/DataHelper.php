@@ -69,7 +69,7 @@ class DataHelper {
 		$new_id        = $this->get_unique_new_id( $root );
 		$element       = $data[ $root ];
 
-		if($element['name'] === 'collection' || $element['name'] === 'slider'){
+		if ( in_array( $element['name'], array( 'collection', 'slider', 'form' ), true ) ) {
 			$element['original_id'] = $element['id'];
 		}
 		$element['id'] = $new_id;

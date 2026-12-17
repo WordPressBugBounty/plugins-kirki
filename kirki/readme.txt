@@ -3,7 +3,7 @@ Contributors: themeum
 Tags: page builder, website builder, drag and drop, form builder, freeform canvas
 Requires at least: 5.9
 Tested up to: 7.1
-Stable tag: 6.4.6
+Stable tag: 6.4.7
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -191,6 +191,20 @@ Nothing. All existing Customizer controls are fully preserved. Your current setu
 
 == Changelog ==
 
+
+= 6.4.7 =
+* New: Added viewport-edge trigger controls to Scroll Into View interactions for more precise animation control.
+* Update: Improved drag previews for grouped elements and selection outline handles, with support for moving elements beyond device boundaries.
+* Update: Expanded SVG path editing with multi-vertex selection, curve-handle editing, segment dragging, midpoint vertex insertion, keyboard nudging, and vertex deletion.
+* Update: Improved element wrapping and unwrapping to better preserve layout and positioning.
+* Update: Improved preview integrations for navigation, sliders, tabs, maps, Lottie, forms, and lightboxes to work seamlessly with the shared canvas and the correct device.
+* Update: Improved JavaScript Dev Mode with syntax validation, event-handler status indicators, safer saving, and clearer error feedback.
+* Update: Upgraded the Lottie Web dependency to version 5.13.0.
+* Fix: Improved ZIP import validation and ensured downloaded archives and extracted temporary files are properly cleaned up.
+* Fix: Follow Cursor now respects the editor’s z-index settings.
+* Fix: Fixed image, video, and font upload issues on Windows.
+* Fix: Fixed an issue where initial animations played even when custom interactions were inactive.
+
 = 6.4.6 =
 * Fix: Fixed missing staging, comment and content manager reference tables on sites where the wp_posts table uses the MyISAM engine.
 * Fix: Fixed a fatal error when saving menus or publishing with other page builders on sites with missing staging tables.
@@ -199,7 +213,6 @@ Nothing. All existing Customizer controls are fully preserved. Your current setu
 * Fix: Fixed unpublished posts (drafts, private, scheduled) being readable through dynamic content requests that pass a post ID in the URL.
 * Fix: Read-only preview access can no longer read protected post meta.
 * Fix: Form notification recipients, mail templates and webhook URLs are no longer printed in the page source.
-
 
 = 6.4.5 =
 * Update: Removed deprecated code and unnecessary dependencies.
@@ -215,7 +228,6 @@ Nothing. All existing Customizer controls are fully preserved. Your current setu
 * Fix: Fixed visibility issues with navigation items, ensuring they display and hide correctly.
 * Fix: Addressed known security vulnerabilities.
 
-
 = 6.4.4 =
 * New: Added multi-select drag-and-drop functionality for easier element management.
 * Update: Improved SVG element CSS and properties, including automatic default sizing to match the SVG viewBox.
@@ -230,7 +242,6 @@ Nothing. All existing Customizer controls are fully preserved. Your current setu
 * Fix: Font Variant previews correctly but font-weight reverts after publishing issue resolved.
 * Fix: Comment Anchor href sanitization issue resolved.
 
-
 = 6.4.3 =
 * Update: Slider re-rendering performance and behavior.
 * Update: Context-menu behavior outside canvas devices.
@@ -241,7 +252,6 @@ Nothing. All existing Customizer controls are fully preserved. Your current setu
 * Fix: CSS style conversion issues affecting header and footer HTML.
 * Fix: Several interaction-related issues, including children-reveal animations triggering before elements enter the viewport and item-stack animation measurements breaking when page content shifts.
 * Fix: Fixed a stored XSS vulnerability by disabling auto-initialization and expression evaluation in the bundled Lottie player.
-
 
 = 6.4.2 =
 * Update: Default breakpoints can now be removed, except Desktop. Removed breakpoints appear as options when you add a breakpoint.
@@ -258,7 +268,6 @@ Nothing. All existing Customizer controls are fully preserved. Your current setu
 * Fix: Secured remote template imports against malicious ZIP archives.
 * Fix: Sanitized form values used in notification email headers.
 
-
 = 6.4.1 =
 * Update: Disabled keyboard shortcuts while popups, such as Content Manager and Variable, are open.
 * Update: Improved CSS generation for gap, row-gap, and column-gap properties.
@@ -272,7 +281,6 @@ Nothing. All existing Customizer controls are fully preserved. Your current setu
 * Fix: Resolved the undo issue when deleting multiple nested elements.
 * Fix: Fixed the background-repeat reset issue when multiple elements are selected.
 
-
 = 6.4.0 =
 * New: Added a new SVG Drawing Tool to the canvas.
 * New: Added list style options to the Advanced Typography settings.
@@ -283,7 +291,6 @@ Nothing. All existing Customizer controls are fully preserved. Your current setu
 * Fix: Fixed an issue with submitting forms containing empty values.
 * Fix: Fixed layout shifting during text animations.
 * Fix: Fixed ticker animation sizing issues when elements are transformed or cloned.
-
 
 = 6.3.2 =
 * New: Added an accessibility contrast ratio option to the color picker.
@@ -317,7 +324,6 @@ Nothing. All existing Customizer controls are fully preserved. Your current setu
 * Fix: Fixed a viewport-wise CSS inheritance issue affecting text styles.
 * Fix: Resolved an issue with form data export.
 * Fix: Fixed an issue where transparent or PNG images could get a black background when pasted.
-
 
 = 6.3.0 =
 * New: Master Components, nested component support, and Custom Component Fields.
